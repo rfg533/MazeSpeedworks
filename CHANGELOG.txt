@@ -1,6 +1,12 @@
 MAZE SPEEDWORKS - CHANGES
 =========================
 
+1.3.5
+- The mod's own updater works now. In 1.3.0 and 1.3.4 it downloaded the
+  new version but couldn't put it in place.
+- Parts, prices and settings are unchanged.
+- If you have 1.3.4 or older, update by hand this one time.
+
 1.3.4
 - Engine Swap: 23 engines from other cars, each with its own power,
   gears and sound. You can upgrade the new engine under Full Engine.

@@ -6,7 +6,7 @@
 
 **Workshop tuning and armour for GTA VI**
 
-![Version](https://img.shields.io/badge/version-1.3.4-ff4fb4)
+![Version](https://img.shields.io/badge/version-1.3.5-ff4fb4)
 ![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
 ![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
 ![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
@@ -19,7 +19,14 @@
 
 Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
-## 🆕 New in 1.3.4
+## 🆕 New in 1.3.5
+
+- The mod's own updater works now. In 1.3.0 and 1.3.4 it downloaded the new version but couldn't put it in place.
+- Parts, prices and settings are unchanged.
+
+> If you have 1.3.4 or older, update by hand this one time. Close the game and replace MazeSpeedworks.asi in the folder that contains ViceHook.dll. From 1.2.0 or older, replace MazeSpeedworks.png too.
+
+## 🔧 New in 1.3.4
 
 - Engine Swap: 23 engines from other cars, each with its own power, gears and sound. You can upgrade the new engine under Full Engine.
 - Drive Type: front-wheel drive, rear-wheel drive, 4x4 or all-wheel drive.
@@ -156,7 +163,7 @@ Nothing is downloaded without your yes. Each file is checked against the SHA-256
 
 To turn the check off, set `CheckAtStart=0` under `[Updates]` in `MazeSpeedworks.ini`. The mod then never goes online.
 
-Version 1.2.0 and older can't do this yet, so install the newest version by hand once.
+Versions up to 1.3.4 can't update themselves, so install the newest version by hand once.
 
 ## ⚙️ Settings
 

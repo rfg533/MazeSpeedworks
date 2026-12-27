@@ -9,10 +9,15 @@
 // 1.1.0 adds tuning. The game's height and wheel parts carry their own values. Its brake and weight parts carry zeros,
 // so brake force (with the calipers), brake balance, grip and weight are set through ViceHook on the car the player drives, by the parts that car has.
 // Stiffness and the nitrous tank are written into three unused, empty part records each.
+//
+// 1.3.0 adds steering, handbrake, gearing, launch and grip balance. They use engine parts that the game lists but never
+// sells and that change nothing. The engine map uses the unsold air filters, which do add power.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <winhttp.h>
+#include <bcrypt.h>
 #include <intrin.h>
 #include <algorithm>
 #include <atomic>
@@ -28,7 +33,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.2.0"
+#define MOD_VERSION "1.3.0"
 
 namespace {
 
@@ -60,6 +65,12 @@ constexpr uint32_t WHEEL_WIDTH_SLOT = 0xAFF34718;
 constexpr uint32_t CAMBER_SLOT = 0x22102152;
 constexpr uint32_t TRACK_SLOT = 0x2709D15C;
 constexpr uint32_t CALIPER_SLOT = 0xE2F7859B;
+constexpr uint32_t STEERING_SLOT = 0x6D5207FA;  // ignition: unsold, changes nothing
+constexpr uint32_t HANDBRAKE_SLOT = 0x3BE36A74; // camshafts: the same
+constexpr uint32_t GEARING_SLOT = 0x895FE9CB;   // cylinder head: the same
+constexpr uint32_t LAUNCH_SLOT = 0x2B3E2378;    // pistons: the same
+constexpr uint32_t BALANCE_SLOT = 0xEFF9F698;   // valves: the same
+constexpr uint32_t POWER_SLOT = 0x235E97C9;     // air filter: unsold, adds power
 
 struct Good {
     const char* key;   // in the .ini
@@ -79,7 +90,10 @@ enum { ARMOUR_1, ARMOUR_2, ARMOUR_3, ARMOUR_4, TYRES, GLASS,
        SIZE_5, SIZE_6, SIZE_7, WIDTH_1, WIDTH_2, WIDTH_3,
        WIDTH_4, WIDTH_5, CAMBER_1, CAMBER_2, CAMBER_3, CAMBER_4,
        CAMBER_5, CAMBER_6, CAMBER_7, TRACK_1, TRACK_2, TRACK_3,
-       TRACK_4, TRACK_5, TRACK_6, GOOD_COUNT };
+       TRACK_4, TRACK_5, TRACK_6, STEERING_1, STEERING_2, STEERING_3,
+       HANDBRAKE_1, HANDBRAKE_2, HANDBRAKE_3, GEARING_1, GEARING_2, GEARING_3,
+       LAUNCH_1, LAUNCH_2, LAUNCH_3, BALANCE_1, BALANCE_2, BALANCE_3,
+       POWER_1, POWER_2, POWER_3, GOOD_COUNT };
 constexpr Good GOODS[GOOD_COUNT] = {
     {"Armour1", "Body Armour, Stage 1", 0xCDFB47AB, HashName("workshop_armour_item_1"), 4000},
     {"Armour2", "Body Armour, Stage 2", 0xDB37E224, HashName("workshop_armour_item_2"), 8000},
@@ -150,6 +164,24 @@ constexpr Good GOODS[GOOD_COUNT] = {
     {"TrackWidthPlus6", "Track Width +6 cm", 0xBCC77232, HashName("workshop_tuning_item_rozstawplus6"), 3000},
     {"TrackWidthPlus8", "Track Width +8 cm", 0x670046A1, HashName("workshop_tuning_item_rozstawplus8"), 4000},
     {"TrackWidthPlus10", "Track Width +10 cm", 0x38376910, HashName("workshop_tuning_item_rozstawplus10"), 5000},
+    {"SteeringLock15", "Steering Lock +15%", 0x18D1A8E5, HashName("workshop_tuning_item_skret15"), 2000},
+    {"SteeringLock30", "Steering Lock +30%", 0x2A7A4C36, HashName("workshop_tuning_item_skret30"), 4000},
+    {"SteeringLock45", "Steering Lock +45%", 0x800B7757, HashName("workshop_tuning_item_skret45"), 7000},
+    {"Handbrake50", "Handbrake, +50% Force", 0x44E89032, HashName("workshop_tuning_item_reczny50"), 1500},
+    {"Handbrake100", "Handbrake, +100% Force", 0x82548B49, HashName("workshop_tuning_item_reczny100"), 3000},
+    {"Handbrake200", "Handbrake, +200% Force", 0xA80CD6B9, HashName("workshop_tuning_item_reczny200"), 5000},
+    {"GearsLong", "Long Gears, -10%", 0x7FD1BE0B, HashName("workshop_tuning_item_biegidlugie"), 4000},
+    {"GearsShort", "Short Gears, +10%", 0x898BD17F, HashName("workshop_tuning_item_biegikrotkie"), 4000},
+    {"GearsExtraShort", "Extra Short Gears, +20%", 0x9B2674B4, HashName("workshop_tuning_item_biegibardzokrotkie"), 7000},
+    {"LaunchControl1", "Launch Control, -25% Wheelspin", 0x40098841, HashName("workshop_tuning_item_start1"), 3000},
+    {"LaunchControl2", "Launch Control, -50% Wheelspin", 0x89CE9BCA, HashName("workshop_tuning_item_start2"), 6000},
+    {"LaunchControl3", "Launch Control, -75% Wheelspin", 0xAE856537, HashName("workshop_tuning_item_start3"), 10000},
+    {"GripBalanceFront", "+4% Grip to the Front", 0x6C04AE77, HashName("workshop_tuning_item_balansprzod"), 2000},
+    {"GripBalanceRear1", "+3% Grip to the Rear", 0x7B524D12, HashName("workshop_tuning_item_balanstyl1"), 2000},
+    {"GripBalanceRear2", "+6% Grip to the Rear", 0xE9E22A28, HashName("workshop_tuning_item_balanstyl2"), 3000},
+    {"EngineMap1", "Engine Map, Stage 1", 0x0B40BE95, HashName("workshop_tuning_item_mapa1"), 6000},
+    {"EngineMap2", "Engine Map, Stage 2", 0x7726165E, HashName("workshop_tuning_item_mapa2"), 13000},
+    {"EngineMap3", "Engine Map, Stage 3", 0xF8FA1A08, HashName("workshop_tuning_item_mapa3"), 24000},
 };
 constexpr uint32_t GoodLabel(int good) { return HashName("workshop_armour_name") + good; }
 
@@ -207,10 +239,28 @@ constexpr Page PAGES[] = {
     {HashName("workshop_tuning_track_page"), HashName("workshop_tuning_track_text"), HashName("workshop_tuning_track_group"), TRACK_SLOT,
      HashName("workshop_tuning_track_stock"), TRACK_1, TRACK_6, "Track Width",
      "Wheels pushed out or tucked into the arches.", "Stock Track"},
+    {HashName("workshop_tuning_steering_page"), HashName("workshop_tuning_steering_text"), HashName("workshop_tuning_steering_group"), STEERING_SLOT,
+     HashName("workshop_tuning_steering_stock"), STEERING_1, STEERING_3, "Steering Lock",
+     "How far the front wheels turn. Useful for drifting and tight hairpins.", "Stock Steering"},
+    {HashName("workshop_tuning_handbrake_page"), HashName("workshop_tuning_handbrake_text"), HashName("workshop_tuning_handbrake_group"), HANDBRAKE_SLOT,
+     HashName("workshop_tuning_handbrake_stock"), HANDBRAKE_1, HANDBRAKE_3, "Handbrake",
+     "A stronger handbrake locks the rear wheels sooner and makes it easier to start a slide.", "Stock Handbrake"},
+    {HashName("workshop_tuning_gearing_page"), HashName("workshop_tuning_gearing_text"), HashName("workshop_tuning_gearing_group"), GEARING_SLOT,
+     HashName("workshop_tuning_gearing_stock"), GEARING_1, GEARING_3, "Gearing",
+     "Short gears pull harder but run out sooner. Long gears are for fast roads.", "Stock Gears"},
+    {HashName("workshop_tuning_launch_page"), HashName("workshop_tuning_launch_text"), HashName("workshop_tuning_launch_group"), LAUNCH_SLOT,
+     HashName("workshop_tuning_launch_stock"), LAUNCH_1, LAUNCH_3, "Launch Control",
+     "Less wheelspin when pulling away, so the car gets off the line better.", "No Launch Control"},
+    {HashName("workshop_tuning_balance_page"), HashName("workshop_tuning_balance_text"), HashName("workshop_tuning_balance_group"), BALANCE_SLOT,
+     HashName("workshop_tuning_balance_stock"), BALANCE_1, BALANCE_3, "Grip Balance",
+     "More grip at the front makes the rear slide more easily. More at the rear is steadier.", "Stock Grip Balance"},
+    {HashName("workshop_tuning_power_page"), HashName("workshop_tuning_power_text"), HashName("workshop_tuning_power_group"), POWER_SLOT,
+     HashName("workshop_tuning_power_stock"), POWER_1, POWER_3, "Engine Map",
+     "More power from the same engine. Works together with engine and turbo upgrades.", "Stock Map"},
 };
 
-// NATIVE: the part's own values do it. STIFFNESS and TANK are written into the part's record. The rest goes through ViceHook.
-enum Action { NATIVE, STIFFNESS, TANK, BRAKE_FORCE, BRAKE_BIAS, MASS, GRIP };
+// NATIVE: the part's own values do it. STIFFNESS, TANK and POWER are written into the part's record. The rest goes through ViceHook.
+enum Action { NATIVE, STIFFNESS, TANK, POWER, BRAKE_FORCE, BRAKE_BIAS, MASS, GRIP, STEERING, HANDBRAKE, GEARING, LAUNCH, GRIP_BALANCE };
 struct Effect {
     int good;
     Action action;
@@ -280,6 +330,24 @@ constexpr Effect EFFECTS[] = {
     {TRACK_4, NATIVE, 0.00f},
     {TRACK_5, NATIVE, 0.00f},
     {TRACK_6, NATIVE, 0.00f},
+    {STEERING_1, STEERING, 1.15f},
+    {STEERING_2, STEERING, 1.30f},
+    {STEERING_3, STEERING, 1.45f},
+    {HANDBRAKE_1, HANDBRAKE, 1.50f},
+    {HANDBRAKE_2, HANDBRAKE, 2.00f},
+    {HANDBRAKE_3, HANDBRAKE, 3.00f},
+    {GEARING_1, GEARING, 0.90f},
+    {GEARING_2, GEARING, 1.10f},
+    {GEARING_3, GEARING, 1.20f},
+    {LAUNCH_1, LAUNCH, 0.75f},
+    {LAUNCH_2, LAUNCH, 0.50f},
+    {LAUNCH_3, LAUNCH, 0.25f},
+    {BALANCE_1, GRIP_BALANCE, 0.04f},
+    {BALANCE_2, GRIP_BALANCE, -0.03f},
+    {BALANCE_3, GRIP_BALANCE, -0.06f},
+    {POWER_1, POWER, 25.00f},
+    {POWER_2, POWER, 50.00f},
+    {POWER_3, POWER, 80.00f},
 };
 constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
 
@@ -570,11 +638,15 @@ std::map<uint32_t, std::vector<uint8_t*>> FindGroups(std::vector<uint8_t*>* susp
     return found;
 }
 
+// Slots only a few cars have. We give them to every car with a height setting.
+constexpr uint32_t ADDED_SLOTS[] = {BRAKE_SLOT, WEIGHT_SLOT, GRIP_SLOT, STIFFNESS_SLOT, TANK_SLOT, STEERING_SLOT,
+                                    HANDBRAKE_SLOT, GEARING_SLOT, LAUNCH_SLOT, BALANCE_SLOT, POWER_SLOT};
+
 // Groups and kits name the slots their parts go in, both in the same place.
 void ExtendSlots(uint8_t* definition) {
     auto& slots = *(List<uint32_t>*)(definition + 0x10);
     std::vector<uint32_t> all(slots.items, slots.items + slots.count);
-    for (uint32_t slot : {BRAKE_SLOT, WEIGHT_SLOT, GRIP_SLOT, STIFFNESS_SLOT, TANK_SLOT}) {
+    for (uint32_t slot : ADDED_SLOTS) {
         if (std::find(all.begin(), all.end(), slot) == all.end()) all.push_back(slot);
     }
     if (all.size() == slots.count) return;
@@ -582,13 +654,12 @@ void ExtendSlots(uint8_t* definition) {
     slots.count = slots.capacity = (uint32_t)all.size();
 }
 
-// Lists the brake, weight, grip, stiffness and tank parts for every car with a height setting.
+// Lists the parts of those slots.
 void ExtendGroup(uint8_t* definition) {
     auto& parts = *(List<uint32_t>*)(definition + 0x20);
     std::vector<uint32_t> all(parts.items, parts.items + parts.count);
     for (const Page& page : PAGES) {
-        if (page.slot != BRAKE_SLOT && page.slot != WEIGHT_SLOT && page.slot != GRIP_SLOT &&
-            page.slot != STIFFNESS_SLOT && page.slot != TANK_SLOT) continue;
+        if (std::find(std::begin(ADDED_SLOTS), std::end(ADDED_SLOTS), page.slot) == std::end(ADDED_SLOTS)) continue;
         for (int good = page.first; good <= page.last; good++) {
             if (std::find(all.begin(), all.end(), GOODS[good].part) == all.end()) all.push_back(GOODS[good].part);
         }
@@ -620,8 +691,8 @@ static_assert(offsetof(Record, components) == 0x10 && offsetof(Record, index) ==
 
 constexpr uint32_t RECORD_OF_SUSPENSION = 0xC4A4D902;
 constexpr uint32_t RECORD_OF_NITROUS = 0x587B20F4;
-constexpr uint32_t NITROUS_FIELDS = 0x88D3A1A3;
-constexpr uint32_t FIELD_SPRINGS = 0x8594ABE3, FIELD_DAMPERS = 0x4A8380AE, FIELD_TANK = 0x72360CA7;
+constexpr uint32_t ENGINE_FIELDS = 0x88D3A1A3; // nitrous included
+constexpr uint32_t FIELD_SPRINGS = 0x8594ABE3, FIELD_DAMPERS = 0x4A8380AE, FIELD_TANK = 0x72360CA7, FIELD_POWER = 0x81B322E1;
 constexpr uint32_t PART_EFFECT_SIZE = 0x18;
 
 Record* FindRecord(uint32_t id) {
@@ -668,20 +739,32 @@ bool FillRecord(Record* record, const Record* from, size_t entrySize, uint32_t k
     return true;
 }
 
+// Changes how much power an air filter adds.
+bool SetPower(Record* record, float value) {
+    if (record->components.count != 1 || !record->components.items || !record->components.items[0]) return false;
+    auto& entries = *(List<uint8_t>*)(record->components.items[0] + 8);
+    if (entries.count != 1 || !entries.items || *(uint32_t*)entries.items != ENGINE_FIELDS) return false;
+    auto& list = *(List<Change>*)(entries.items + 0x18);
+    if (list.count != 1 || !list.items || list.items[0].field != FIELD_POWER || list.items[0].mode != 1) return false;
+    list.items[0].value = value;
+    return true;
+}
+
 bool FillRecords() {
     const Record* suspension = FindRecord(RECORD_OF_SUSPENSION);
     const Record* nitrous = FindRecord(RECORD_OF_NITROUS);
     if (!suspension || !nitrous) return false;
     bool good = true;
     for (const Effect& effect : EFFECTS) {
-        if (effect.action != STIFFNESS && effect.action != TANK) continue;
+        if (effect.action != STIFFNESS && effect.action != TANK && effect.action != POWER) continue;
         const CatalogueEntry* entry = FindEntry(RVA_PART_CATALOGUE, GOODS[effect.good].part);
         uint32_t id = entry ? RecordOfPart(entry) : 0;
         Record* record = id ? FindRecord(id) : nullptr;
         if (!record) return false;
         // The game's own lowered springs come with twice the change on the dampers.
         if (effect.action == STIFFNESS) good &= FillRecord(record, suspension, 0x18, 8, {{FIELD_SPRINGS, 2, effect.value}, {FIELD_DAMPERS, 2, effect.value * 2}});
-        else good &= FillRecord(record, nitrous, 0x28, NITROUS_FIELDS, {{FIELD_TANK, 1, effect.value}});
+        else if (effect.action == POWER) good &= SetPower(record, effect.value);
+        else good &= FillRecord(record, nitrous, 0x28, ENGINE_FIELDS, {{FIELD_TANK, 1, effect.value}});
     }
     return good;
 }
@@ -698,7 +781,7 @@ bool OpenParts() {
     auto groups = FindGroups(&suspensionKits);
     if (groups.size() != std::size(KIT_GROUPS)) return false;
     static bool filled = FillRecords();
-    if (!filled) LogLine("a", "The part records aren't the ones we know: stiffness and the NOS tank won't do anything.");
+    if (!filled) LogLine("a", "The part records aren't the ones we know: stiffness, the nitrous tank or the engine map may do nothing.");
     for (uint8_t* definition : groups[SUSPENSION_KIT_GROUP]) {
         ExtendGroup(definition);
         ExtendSlots(definition);
@@ -727,10 +810,11 @@ uint32_t CategoryItem(uint32_t item) {
         for (int good = page.first; good <= page.last; good++) {
             if (GOODS[good].item != item) continue;
             switch (page.slot) {
-            case CALIPER_SLOT: return 0x2FA30D9B;
+            case CALIPER_SLOT: case HANDBRAKE_SLOT: return 0x2FA30D9B;
             case BRAKE_SLOT: return 0x7C93231C;
             case SUSPENSION_SLOT: case STIFFNESS_SLOT: return 0x241C61F0;
-            case TYRE_SLOT: case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT: return 0x46A56927; // tyres
+            case TYRE_SLOT: case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT:
+            case STEERING_SLOT: case LAUNCH_SLOT: case BALANCE_SLOT: return 0x46A56927; // tyres
             case ARMOUR_SLOT: case WINDOW_SLOT: case WEIGHT_SLOT: return GOODS[GLASS].item; // from the side
             default: return TURBO_ITEM;
             }
@@ -881,15 +965,17 @@ constexpr Group GROUPS[] = {
     {0x160B282E, nullptr},
     {HashName("workshop_tuning_wheels_menu"), "Wheels & Tyres"},
     {HashName("workshop_tuning_protection_menu"), "Protection"},
+    {HashName("workshop_tuning_drivetrain_menu"), "Drivetrain"},
 };
 
 // The menu a page belongs in, or null to put it straight into Performance.
 const Group* GroupOf(const Page& page) {
     switch (page.slot) {
-    case CALIPER_SLOT: case BRAKE_SLOT: return &GROUPS[0];
-    case SUSPENSION_SLOT: case STIFFNESS_SLOT: return &GROUPS[1];
+    case CALIPER_SLOT: case BRAKE_SLOT: case HANDBRAKE_SLOT: return &GROUPS[0];
+    case SUSPENSION_SLOT: case STIFFNESS_SLOT: case STEERING_SLOT: return &GROUPS[1];
     case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT: return &GROUPS[2];
     case ARMOUR_SLOT: case TYRE_SLOT: case WINDOW_SLOT: return &GROUPS[3];
+    case GEARING_SLOT: case LAUNCH_SLOT: case BALANCE_SLOT: return &GROUPS[4];
     default: return nullptr;
     }
 }
@@ -995,12 +1081,21 @@ int UpdatePages(bool add) {
 struct Setting {
     Action action;
     uint32_t field;
-    bool absolute; // the value itself, not a share of the car's own
+    enum { SHARE, EXACT, ADD } how; // what our value is to the car's own
+    float most;                     // never set more than this
     const char* name;
 };
 constexpr Setting SETTINGS[] = {
-    {BRAKE_FORCE, VH_HANDLING_BRAKE_FORCE, false, "brakes"}, {BRAKE_BIAS, VH_HANDLING_BRAKE_BIAS, true, "front share"},
-    {MASS, VH_HANDLING_MASS, false, "mass"}, {GRIP, VH_HANDLING_GRIP, false, "grip"},
+    {BRAKE_FORCE, VH_HANDLING_BRAKE_FORCE, Setting::SHARE, 9, "brakes"}, {BRAKE_BIAS, VH_HANDLING_BRAKE_BIAS, Setting::EXACT, 1, "front share"},
+    {MASS, VH_HANDLING_MASS, Setting::SHARE, 1e6f, "mass"}, {GRIP, VH_HANDLING_GRIP, Setting::SHARE, 9, "grip"},
+    {STEERING, VH_HANDLING_STEERING_LOCK, Setting::SHARE, 1.2f, "steering"}, {HANDBRAKE, VH_HANDLING_HANDBRAKE_FORCE, Setting::SHARE, 9, "handbrake"},
+    {LAUNCH, VH_HANDLING_LOW_SPEED_TRACTION_LOSS, Setting::SHARE, 9, "wheelspin"}, {GRIP_BALANCE, VH_HANDLING_TRACTION_BIAS, Setting::ADD, 0.95f, "front grip"},
+    // Gear 0 is reverse. No car has all of these.
+    {GEARING, VH_HANDLING_GEAR_RATIO(1), Setting::SHARE, 99, "gear 1"}, {GEARING, VH_HANDLING_GEAR_RATIO(2), Setting::SHARE, 99, "gear 2"},
+    {GEARING, VH_HANDLING_GEAR_RATIO(3), Setting::SHARE, 99, "gear 3"}, {GEARING, VH_HANDLING_GEAR_RATIO(4), Setting::SHARE, 99, "gear 4"},
+    {GEARING, VH_HANDLING_GEAR_RATIO(5), Setting::SHARE, 99, "gear 5"}, {GEARING, VH_HANDLING_GEAR_RATIO(6), Setting::SHARE, 99, "gear 6"},
+    {GEARING, VH_HANDLING_GEAR_RATIO(7), Setting::SHARE, 99, "gear 7"}, {GEARING, VH_HANDLING_GEAR_RATIO(8), Setting::SHARE, 99, "gear 8"},
+    {GEARING, VH_HANDLING_GEAR_RATIO(9), Setting::SHARE, 99, "gear 9"}, {GEARING, VH_HANDLING_GEAR_RATIO(10), Setting::SHARE, 99, "gear 10"},
 };
 constexpr int SETTING_COUNT = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
 struct Tuned {
@@ -1034,14 +1129,23 @@ void HoldCar(Vehicle car) {
     if (g_tuned.size() > 200 && !g_tuned.count({car.a, car.b})) g_tuned.clear();
     Tuned& tuned = g_tuned[{car.a, car.b}];
     std::string changes;
+    float gears = -1;
     for (int i = 0; i < SETTING_COUNT; i++) {
         const Setting& setting = SETTINGS[i];
         const Effect* wanted = g_wanted[i];
         float now = 0;
+        if (setting.action == GEARING && (wanted || tuned.ours[i])) {
+            if (gears < 0 && !vehicleHandlingGet(car, VH_HANDLING_GEAR_COUNT, &gears)) gears = 0;
+            if (setting.field - VH_HANDLING_GEAR_RATIO(0) >= (uint32_t)gears) continue;
+        }
         if ((!wanted && !tuned.ours[i]) || !vehicleHandlingGet(car, setting.field, &now)) continue;
         // Anything but what we set is the car's own: a new car under an old number, or the game's value back.
         if (!tuned.ours[i] || !Near(now, tuned.ours[i])) tuned.own[i] = now;
-        float target = !wanted ? tuned.own[i] : setting.absolute ? wanted->value : tuned.own[i] * wanted->value;
+        float target = tuned.own[i];
+        if (wanted) {
+            target = setting.how == Setting::EXACT ? wanted->value : setting.how == Setting::ADD ? target + wanted->value : target * wanted->value;
+            target = std::max(std::min(target, setting.most), 0.001f);
+        }
         if (!Near(now, target)) {
             if (!vehicleHandlingSet(car, setting.field, target)) continue;
             if (tuned.ours[i] && Near(target, tuned.ours[i])) {
@@ -1088,6 +1192,33 @@ void MeasureBraking(Vehicle car) {
     last = car;
     speedBefore = speed;
     timeBefore = time;
+}
+
+// Writes how long the car took from a standstill, for the engine map, the gearing and the launch control.
+void MeasureStart(Vehicle car) {
+    static Vehicle last;
+    static ULONGLONG started = 0; // 0 when not measuring
+    static bool standing = false;
+    static float half = 0;
+    static int lines = 0;
+    ULONGLONG time = GetTickCount64();
+    float speed = car.valid() ? ENTITY::GET_ENTITY_SPEED(car) * 3.6f : 0;
+    if (car != last || !car.valid()) standing = false, started = 0;
+    last = car;
+    if (!car.valid()) return;
+    if (speed < 1) {
+        standing = true;
+        started = 0;
+        return;
+    }
+    if (standing) standing = false, started = time, half = 0;
+    if (!started) return;
+    float seconds = (time - started) / 1000.0f;
+    if (!half && speed >= 50) half = seconds;
+    if (seconds > 40) started = 0;
+    if (speed < 100 || !started) return;
+    started = 0;
+    if (lines++ < 200) LogLine("a", "From standing: 50 km/h in %.2f s, 100 km/h in %.2f s.", half, seconds);
 }
 
 Vehicle DrivenCar() {
@@ -1145,6 +1276,351 @@ bool WorldReady(ULONGLONG time) {
     if (!ready) since = 0;
     else if (!since) since = time;
     return since && time - since >= 2000;
+}
+
+
+// ---- Updates ----
+//
+// At start, a thread of its own asks GitHub for the newest release (nothing else is sent). When it is newer, the player is
+// asked. Only after a yes are the files downloaded, checked against GitHub's SHA-256 and put in place of the old ones.
+// ViceHook runs a copy of the plugin, so the file isn't locked. The new version starts with the next game.
+// [Updates] CheckAtStart=0 turns all of it off, and so does a "no" to ViceHook's own update check.
+
+constexpr const char* EDITION = ""; // of the files in a release, so a translated copy never turns into another one
+constexpr const char* ASK_TITLE = "Version %s is out";
+constexpr const char* ASK_TEXT = "You have %s. Download the new one from GitHub?";
+constexpr const char* ASK_KEYS = "Hold:  Enter or %s = download    Backspace or %s = not now    Delete or %s = skip this version";
+constexpr const char* LOADING_TITLE = "Downloading version %s";
+constexpr const char* LOADING_TEXT = "You can keep playing.";
+constexpr const char* DONE_TITLE = "Version %s is ready";
+constexpr const char* DONE_TEXT = "It starts working when you restart the game.";
+constexpr const char* FAILED_TITLE = "The update didn't work";
+constexpr const char* FAILED_TEXT = "Your current version stays. Details are in MazeSpeedworks.log.";
+
+constexpr const wchar_t* RELEASE_PATH = L"/repos/rfg533/MazeSpeedworks/releases/latest";
+constexpr const char* DOWNLOAD_PATH = "/rfg533/MazeSpeedworks/releases/download/";
+constexpr size_t BIGGEST_FILE = 20 << 20;
+
+struct UpdateFile {
+    std::string name; // in the release
+    std::wstring target;
+    std::string sha256;
+    size_t size = 0;
+    std::vector<uint8_t> data;
+};
+enum UpdateState { UPDATE_NONE, UPDATE_OFFERED, UPDATE_LOADING, UPDATE_DONE, UPDATE_FAILED };
+std::atomic<int> g_update{UPDATE_NONE};
+std::atomic<bool> g_updateStop{false};
+std::atomic<size_t> g_updateGot{0}, g_updateSize{0};
+std::string g_updateTag; // these two are written before g_update says OFFERED, and only read after that
+std::vector<UpdateFile> g_updateFiles;
+
+bool WebGet(const wchar_t* host, const std::wstring& path, size_t most, std::vector<uint8_t>* out, std::atomic<size_t>* got) {
+    out->clear();
+    bool good = false;
+    HINTERNET session = WinHttpOpen(L"MazeSpeedworks", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
+    HINTERNET server = session ? WinHttpConnect(session, host, INTERNET_DEFAULT_HTTPS_PORT, 0) : nullptr;
+    HINTERNET request = server ? WinHttpOpenRequest(server, L"GET", path.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE) : nullptr;
+    DWORD status = 0, size = sizeof(status);
+    if (request) WinHttpSetTimeouts(request, 8000, 8000, 10000, 15000);
+    if (request && WinHttpSendRequest(request, nullptr, 0, nullptr, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr) &&
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &size, nullptr) && status == 200) {
+        std::vector<uint8_t> part(64 << 10);
+        DWORD count = 0;
+        while (!g_updateStop && WinHttpReadData(request, part.data(), (DWORD)part.size(), &count)) {
+            if (!count) {
+                good = true;
+                break;
+            }
+            if (out->size() + count > most) break;
+            out->insert(out->end(), part.begin(), part.begin() + count);
+            if (got) *got += count;
+        }
+    }
+    if (!good) LogLine("a", "Update: no answer from GitHub (status %u, error %u).", (unsigned)status, (unsigned)GetLastError());
+    for (HINTERNET handle : {request, server, session}) if (handle) WinHttpCloseHandle(handle);
+    return good;
+}
+
+// The value of the first "key": after FROM, and before END. A key inside a text has its quotes escaped, so it doesn't match.
+std::string JsonValue(const std::string& json, const char* key, size_t from, size_t end, size_t* after = nullptr) {
+    const std::string wanted = std::string("\"") + key + "\"";
+    for (size_t at = json.find(wanted, from); at != std::string::npos && at < end; at = json.find(wanted, at + 1)) {
+        size_t next = json.find_first_not_of(" \r\n\t", at + wanted.size());
+        if ((at && json[at - 1] == '\\') || next == std::string::npos || json[next] != ':') continue;
+        next = json.find_first_not_of(" \r\n\t", next + 1);
+        if (next == std::string::npos) return {};
+        size_t stop = json[next] == '"' ? json.find('"', next + 1) : json.find_first_of(",}] \r\n\t", next);
+        if (stop == std::string::npos) return {};
+        if (after) *after = stop;
+        return json[next] == '"' ? json.substr(next + 1, stop - next - 1) : json.substr(next, stop - next);
+    }
+    return {};
+}
+
+// "v1.2.3" as numbers. FALSE for anything else: the tag also goes into an address.
+bool ReadVersion(const std::string& text, int (&parts)[3]) {
+    char rest = 0;
+    const char* start = text.c_str() + (text[0] == 'v');
+    return *start >= '0' && *start <= '9' && text.find_first_not_of("v.0123456789") == std::string::npos &&
+           sscanf_s(start, "%5d.%5d.%5d%c", &parts[0], &parts[1], &parts[2], &rest, 1) == 3;
+}
+
+bool IsNewer(const std::string& tag, const char* current) {
+    int theirs[3] = {}, ours[3] = {};
+    if (!ReadVersion(tag, theirs) || !ReadVersion(current, ours)) return false;
+    return std::lexicographical_compare(ours, ours + 3, theirs, theirs + 3);
+}
+
+// Fills in size and SHA-256 of each file. FALSE when the release doesn't have them all.
+bool FindFiles(const std::string& json, std::vector<UpdateFile>* files) {
+    size_t assets = json.find("\"assets\"");
+    if (assets == std::string::npos) return false;
+    for (UpdateFile& file : *files) {
+        file.sha256.clear();
+        for (size_t at = assets; at != std::string::npos;) {
+            size_t after = std::string::npos;
+            std::string name = JsonValue(json, "name", at, json.size(), &after);
+            if (after == std::string::npos) break;
+            at = after;
+            if (name != file.name) continue;
+            size_t end = std::min(json.find("\"browser_download_url\"", at), json.size());
+            std::string digest = JsonValue(json, "digest", at, end);
+            file.size = strtoul(JsonValue(json, "size", at, end).c_str(), nullptr, 10);
+            if (digest.rfind("sha256:", 0) == 0 && digest.size() == 71 && file.size && file.size <= BIGGEST_FILE) file.sha256 = digest.substr(7);
+            break;
+        }
+        if (file.sha256.empty()) return false;
+    }
+    return true;
+}
+
+std::string Sha256(const std::vector<uint8_t>& data) {
+    uint8_t hash[32] = {};
+    if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)data.data(), (ULONG)data.size(), hash, sizeof(hash)) != 0) return {};
+    char text[65] = {};
+    for (int i = 0; i < 32; i++) sprintf_s(text + i * 2, 3, "%02x", hash[i]);
+    return text;
+}
+
+bool WriteFileAt(const std::wstring& path, const std::vector<uint8_t>& data) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    bool good = WriteFile(file, data.data(), (DWORD)data.size(), &written, nullptr) && written == data.size() && FlushFileBuffers(file);
+    CloseHandle(file);
+    return good;
+}
+
+bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// All files or none. The old ones stay next to the new ones as .old.
+bool InstallFiles(const std::vector<UpdateFile>& files) {
+    bool good = true;
+    for (const UpdateFile& file : files) good = good && WriteFileAt(file.target + L".new", file.data);
+    std::vector<std::pair<std::wstring, bool>> done; // and if there was an old one
+    for (size_t i = 0; good && i < files.size(); i++) {
+        const std::wstring& target = files[i].target;
+        bool had = Exists(target);
+        if (had) good = CopyFileW(target.c_str(), (target + L".old").c_str(), FALSE);
+        good = good && MoveFileExW((target + L".new").c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (good) done.push_back({target, had});
+    }
+    if (good) return true;
+    LogLine("a", "Update: couldn't write the files (error %u). The old ones are put back.", (unsigned)GetLastError());
+    for (auto& [target, had] : done) {
+        if (had) CopyFileW((target + L".old").c_str(), target.c_str(), FALSE);
+        else DeleteFileW(target.c_str());
+    }
+    for (const UpdateFile& file : files) DeleteFileW((file.target + L".new").c_str());
+    return false;
+}
+
+// What this copy of the mod is made of. The names file only when VISE's copy is there.
+std::vector<UpdateFile> OwnFiles() {
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(g_module, path, MAX_PATH);
+    std::wstring own = path, folder = own.substr(0, own.find_last_of(L"\\/") + 1);
+    std::string edition = EDITION;
+    std::vector<UpdateFile> files;
+#ifdef MAZE_TEST
+    files.push_back({"MazeSpeedworks-1.2.0.zip", folder + L"MazeSpeedworks-update-test.zip"});
+#else
+    for (const wchar_t* scripts : {L"..\\scripts\\", L"scripts\\"}) {
+        std::wstring names = folder + scripts + L"maze_speedworks_names.luau";
+        if (Exists(names)) files.push_back({"maze_speedworks_names" + edition + ".luau", names});
+    }
+    files.push_back({"MazeSpeedworks.png", own.substr(0, own.find_last_of(L'.')) + L".png"});
+    files.push_back({"MazeSpeedworks" + edition + ".asi", own}); // last, so it never comes without the others
+#endif
+    return files;
+}
+
+#ifdef MAZE_TEST
+constexpr const char* UPDATE_FROM = "1.0.0"; // to see the question with a release that isn't newer
+#else
+constexpr const char* UPDATE_FROM = MOD_VERSION;
+#endif
+
+void LookForUpdate() {
+    std::vector<uint8_t> answer;
+    if (!WebGet(L"api.github.com", RELEASE_PATH, 2 << 20, &answer, nullptr)) return;
+    std::string json(answer.begin(), answer.end()), tag = JsonValue(json, "tag_name", 0, json.size());
+    if (!IsNewer(tag, UPDATE_FROM)) {
+        LogLine("a", "Update: %s is the newest release, this is " MOD_VERSION ".", tag.c_str());
+        return;
+    }
+    char skipped[32];
+    GetPrivateProfileStringA("Updates", "Skip", "", skipped, sizeof(skipped), PathNextToPlugin(".ini").c_str());
+    if (tag == skipped) return LogLine("a", "Update: %s is out, but you skipped it.", skipped);
+    std::vector<UpdateFile> files = OwnFiles();
+    if (!FindFiles(json, &files)) return LogLine("a", "Update: %s is out, but without the files for this copy.", tag.c_str());
+    LogLine("a", "Update: %s is out.", tag.c_str());
+    g_updateTag = tag;
+    g_updateFiles = files;
+    g_update = UPDATE_OFFERED;
+}
+
+bool LoadUpdate() {
+    for (UpdateFile& file : g_updateFiles) {
+        std::string path = DOWNLOAD_PATH + g_updateTag + "/" + file.name; // both are plain ASCII
+        if (!WebGet(L"github.com", std::wstring(path.begin(), path.end()), BIGGEST_FILE, &file.data, &g_updateGot)) return false;
+        if (file.data.size() != file.size || _stricmp(Sha256(file.data).c_str(), file.sha256.c_str()) != 0) {
+            LogLine("a", "Update: %s isn't the file GitHub describes. Nothing is changed.", file.name.c_str());
+            return false;
+        }
+    }
+    return !g_updateStop && InstallFiles(g_updateFiles);
+}
+
+// The thread keeps the plugin loaded until it ends, also when ViceHook reloads its plugins meanwhile.
+DWORD WINAPI UpdateThread(void* load) {
+    if (load) {
+        bool good = LoadUpdate();
+        LogLine("a", good ? "Update: %s is installed. It starts with the next game." : "Update: %s is not installed.", g_updateTag.c_str());
+        g_update = good ? UPDATE_DONE : UPDATE_FAILED;
+    } else {
+        LookForUpdate();
+    }
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)&UpdateThread, &self);
+    FreeLibraryAndExitThread(self, 0);
+}
+
+bool StartUpdateThread(bool load) {
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&UpdateThread, &self)) return false;
+    HANDLE thread = CreateThread(nullptr, 0, UpdateThread, load ? self : nullptr, 0, nullptr);
+    if (thread) CloseHandle(thread);
+    else FreeLibrary(self);
+    return thread != nullptr;
+}
+
+// Off when the player turned it off here, or said no to ViceHook's own check.
+void StartUpdateCheck() {
+    std::string ini = PathNextToPlugin(".ini");
+    char text[16];
+    if (!GetPrivateProfileStringA("Updates", "CheckAtStart", "", text, sizeof(text), ini.c_str())) WritePrivateProfileStringA("Updates", "CheckAtStart", "1", ini.c_str());
+    if (!GetPrivateProfileIntA("Updates", "CheckAtStart", 1, ini.c_str()) || updatesState() == 0) return LogLine("a", "Update: the check is off.");
+    StartUpdateThread(false);
+}
+
+// The three answers and their keys. Pad buttons come to the same handler. The handler runs on the script thread.
+enum { ANSWER_YES, ANSWER_LATER, ANSWER_SKIP, ANSWER_COUNT };
+constexpr int ANSWER_KEYS[ANSWER_COUNT][2] = {{VK_RETURN, VK_GAMEPAD_A}, {VK_BACK, VK_GAMEPAD_B}, {VK_DELETE, VK_GAMEPAD_X}};
+constexpr uint32_t ANSWER_PAD = 0x1000 | 0x2000 | 0x4000; // XINPUT_GAMEPAD_A, B and X
+constexpr ULONGLONG HOLD = 800;
+bool g_keyDown[ANSWER_COUNT];
+
+void OnKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp) {
+    for (int i = 0; i < ANSWER_COUNT; i++) {
+        if ((int)key == ANSWER_KEYS[i][0] || (int)key == ANSWER_KEYS[i][1]) g_keyDown[i] = !isUp;
+    }
+}
+
+// The answer whose key was held long enough, or -1. A key that was already down when the question came doesn't count.
+int HeldAnswer(ULONGLONG time, bool listening, float* progress) {
+    static bool fresh[ANSWER_COUNT];
+    static ULONGLONG since[ANSWER_COUNT];
+    int answer = -1;
+    *progress = 0;
+    for (int i = 0; i < ANSWER_COUNT; i++) {
+        if (!listening) fresh[i] = false;
+        else if (!g_keyDown[i]) fresh[i] = true;
+        if (!listening || !fresh[i] || !g_keyDown[i]) {
+            since[i] = 0;
+            continue;
+        }
+        if (!since[i]) since[i] = time;
+        *progress = std::max(*progress, std::min(1.0f, (time - since[i]) / (float)HOLD));
+        if (time - since[i] >= HOLD) answer = i;
+    }
+    return answer;
+}
+
+void DrawFitted(const char* text, float middle, float y, float size, float room, uint32_t colour, int font) {
+    float width = getTextWidthFont(text, size, font);
+    if (width > room) size *= room / width;
+    drawTextFont(text, middle, y, size, colour, 1, font);
+}
+
+void DrawPanel(const char* title, const char* text, const char* keys, float progress) {
+    float screen = WindowShape(), h = keys ? 0.135f : 0.1f, w = std::min(0.95f / screen, 0.95f) * (keys ? 1 : 0.62f), x = 0.5f - w / 2, y = 0.04f;
+    drawRect(x, y, w, h, 0x1A0638EB);
+    drawRect(x, y, w, 0.004f, 0xFF4FB4FF);
+    DrawFitted(title, 0.5f, y + 0.018f, 0.03f, w * 0.94f, 0xFFFFFFFF, 2);
+    DrawFitted(text, 0.5f, y + 0.058f, 0.021f, w * 0.94f, 0xE9DDF7FF, 0);
+    if (keys) DrawFitted(keys, 0.5f, y + 0.097f, 0.018f, w * 0.94f, 0x62FFF2FF, 0);
+    if (progress > 0) drawRect(x, y + h - 0.005f, w * std::min(progress, 1.0f), 0.005f, 0x62FFF2FF);
+}
+
+// Every frame once the player is in the world. TRUE while there is something on the screen.
+bool ShowUpdate(ULONGLONG time) {
+    constexpr ULONGLONG ASK_FOR = 40000, TELL_FOR = 9000;
+    static int shown = UPDATE_NONE;
+    static ULONGLONG start = 0;
+    int state = g_update;
+    if (state != shown) shown = state, start = time;
+    if (state == UPDATE_NONE) return false;
+    char title[96], text[128], keys[256];
+    float progress = 0;
+    if (state == UPDATE_OFFERED) {
+        // Not while a menu has the keys.
+        int answer = HeldAnswer(time, time - start > 500 && !inputOwnerTop(nullptr, 0), &progress);
+        blockGameKey(VK_RETURN), blockGameKey(VK_BACK), blockGameKey(VK_DELETE);
+        holdGamePad(g_module, nullptr, ANSWER_PAD);
+        if (answer == ANSWER_YES) {
+            g_updateGot = 0;
+            size_t size = 0;
+            for (const UpdateFile& file : g_updateFiles) size += file.size;
+            g_updateSize = size;
+            g_update = UPDATE_LOADING;
+            if (!StartUpdateThread(true)) g_update = UPDATE_FAILED;
+            return true;
+        }
+        if (answer == ANSWER_SKIP) WritePrivateProfileStringA("Updates", "Skip", g_updateTag.c_str(), PathNextToPlugin(".ini").c_str());
+        if (answer >= 0 || time - start > ASK_FOR) {
+            LogLine("a", answer == ANSWER_SKIP ? "Update: skipped." : "Update: not now.");
+            g_update = UPDATE_NONE;
+            return false;
+        }
+        bool playstation = getPadKind() == VH_PAD_PLAYSTATION;
+        sprintf_s(title, ASK_TITLE, g_updateTag.c_str() + (g_updateTag[0] == 'v'));
+        sprintf_s(text, ASK_TEXT, MOD_VERSION);
+        sprintf_s(keys, ASK_KEYS, playstation ? "X" : "A", playstation ? "O" : "B", playstation ? "[]" : "X");
+        DrawPanel(title, text, keys, progress);
+        return true;
+    }
+    if (state != UPDATE_LOADING && time - start > TELL_FOR) {
+        g_update = UPDATE_NONE;
+        return false;
+    }
+    const char* format = state == UPDATE_LOADING ? LOADING_TITLE : state == UPDATE_DONE ? DONE_TITLE : FAILED_TITLE;
+    snprintf(title, sizeof(title), format, g_updateTag.c_str() + (g_updateTag[0] == 'v'));
+    size_t size = g_updateSize;
+    if (state == UPDATE_LOADING && size) progress = (float)g_updateGot / size;
+    DrawPanel(title, state == UPDATE_LOADING ? LOADING_TEXT : state == UPDATE_DONE ? DONE_TEXT : FAILED_TEXT, nullptr, progress);
+    return true;
 }
 
 // ---- One guarded entry for everything that touches the game's data ----
@@ -1233,6 +1709,7 @@ void RemoveHooks() {
 }
 
 void RestoreAll() {
+    g_updateStop = true;
     Guarded(PAGES_REMOVE);
     RemoveHooks();
 }
@@ -1293,7 +1770,14 @@ void EnsureStarted() { std::call_once(g_startOnce, Start); }
 
 void ScriptMain() {
     EnsureStarted();
-    if (!g_ready) return;
+    StartUpdateCheck();
+    if (!g_ready) {
+        // A game build the mod doesn't know is when an update matters most.
+        for (int i = 0; i < 1200 && !WorldReady(GetTickCount64()); i++) scriptWait(500);
+        for (int i = 0; i < 600 && g_update == UPDATE_NONE; i++) scriptWait(100);
+        while (ShowUpdate(GetTickCount64())) scriptWait(0);
+        return;
+    }
     for (int good = 0; good < GOOD_COUNT; good++) textLabelSet(GoodLabel(good), GOODS[good].title);
     for (const Page& page : PAGES) {
         textLabelSet(page.id, page.title);
@@ -1311,6 +1795,7 @@ void ScriptMain() {
             MeasureBraking(car);
             nextMeasure = time + 50;
         }
+        MeasureStart(car);
         if (car.valid()) {
             if (car != last || time >= nextParts) {
                 nextParts = time + 1000;
@@ -1322,10 +1807,11 @@ void ScriptMain() {
         }
         // Only when the pages are in the workshops, so the banner means that the mod works.
         static bool ready = false;
-        if (g_bannerOn && menus > 0 && !ready) ready = WorldReady(time);
-        bool banner = g_bannerOn && ready;
+        if (menus >= 0 && !ready) ready = WorldReady(time);
+        bool banner = g_bannerOn && ready && menus > 0;
         if (banner && !DrawBanner(time)) banner = g_bannerOn = false;
-        scriptWait(car.valid() || banner ? 0 : 50);
+        bool update = ready && !banner && ShowUpdate(time);
+        scriptWait(car.valid() || banner || update ? 0 : 50);
         if (time < nextPages) continue;
         nextPages = time + 5000;
         // The pages come last, so nothing is offered before it can be fitted.
@@ -1349,8 +1835,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
         g_module = module;
         DisableThreadLibraryCalls(module);
         scriptRegister(module, ScriptMain);
+        keyboardHandlerRegister(OnKey);
         unloadHandlerRegister(module, RestoreAll);
     } else if (reason == DLL_PROCESS_DETACH) {
+        keyboardHandlerUnregister(OnKey);
         scriptUnregister(module);
         if (!exiting && g_ready) RemoveHooks();
     }

@@ -1,74 +1,139 @@
-# Maze Speedworks 1.2.0
+<div align="center">
+
+![Maze Speedworks](cover.png)
+
+# 🌴 Maze Speedworks 🏁
 
 **Workshop tuning and armour for GTA VI**
 
-By **maze179**
+![Version](https://img.shields.io/badge/version-1.2.0-ff4fb4)
+![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
+![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
+![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
 
-Adds 14 pages of upgrades, sorted into menus, to the workshop's **Performance** tab in single-player GTA VI: bulletproof parts, brakes, weight, grip, suspension, nitrous and wheels. You buy them with in-game money, like any other upgrade.
+[📥 Download](../../releases/latest) · [🔧 Installation](#-installation) · [⚙️ Settings](#%EF%B8%8F-settings) · [🐞 Report a bug](../../issues)
 
-## What you can buy
+</div>
 
-| Menu | Page | Options | What it does |
-|---|---|---|---|
-| Brakes | Brakes & Calipers | 6 | Bigger calipers behind the rims, and +20% to +70% brake force |
-| Brakes | Brake Balance | 8 | 40% to 75% of the braking on the front wheels |
-| Suspension | Ride Height | 10 | -20 cm to +20 cm |
-| Suspension | Suspension Stiffness | 3 | +15%, +30% or +50% |
-| Wheels & Tyres | Tyre Grip | 3 | +8%, +16% or +25% grip |
-| Wheels & Tyres | Overall Wheel Size | 7 | -5 cm to +15 cm |
-| Wheels & Tyres | Wheel Width | 5 | -3 cm to +12 cm, mostly looks |
-| Wheels & Tyres | Wheel Camber | 7 | -18 to +12, mostly looks |
-| Wheels & Tyres | Track Width | 6 | -2 cm to +10 cm |
-| Protection | Body Armour | 4 stages | Body, chassis and engine take less damage: about 25% less at stage 1, at least 80% less at stage 4 |
-| Protection | Bulletproof Tyres | 1 | Bullets can't burst the tyres |
-| Protection | Bulletproof Glass | 1 | The game's own bulletproof windows |
-| Directly in Performance | Weight Reduction | 5 | 5% to 25% less weight |
-| Directly in Performance | Nitrous Tank | 3 | 2, 3 or 4 times the nitrous. The car needs nitrous fitted |
+---
 
-Going back to stock is the first entry on each page. Brakes and Suspension are the game's own menus, so the game's parts for your car can be there too.
+Build the car you want in the workshop you already use. Maze Speedworks adds **14 new pages** with **69 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
-Works on most cars: the armour, tyre and glass pages on 206 models, the others on 221 to 230. Motorcycles, boats, aircraft and some vans don't get the pages.
+## 🆕 New in 1.2.0
 
-## Requirements
+- The new pages are sorted into menus: Brakes, Suspension, Wheels & Tyres and Protection. Weight Reduction and Nitrous Tank stay directly in the Performance tab.
+- The workshop camera now shows the part you are changing. Before, it stayed on the engine.
+- A small banner after loading shows that the mod works. You can turn it off in MazeSpeedworks.ini.
 
-- GTA VI game build **1.0.2.1**. On any other build the mod turns itself off.
-- **ViceHook 0.31.0** or newer: https://github.com/0x000NULL/vicehook/releases
-- Optional: **VISE** 1.0.1, only if the item names don't show (see INSTALL.txt).
+Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 
-Made and tested with VODKA 0.9.2, ViceHook 0.35.0 and VISE 1.0.1. Other launchers and older ViceHook versions are untested.
+## ✨ What you can buy
 
-See **INSTALL.txt** for how to install, update and remove it.
+### 🛑 Brakes
 
-## Settings
+| Page | Options | What it does |
+|---|:---:|---|
+| **Brakes & Calipers** | 6 | Bigger calipers behind the rims and 20% to 70% more brake force |
+| **Brake Balance** | 8 | 40% to 75% of the braking on the front wheels |
 
-The first start creates `MazeSpeedworks.ini` next to `MazeSpeedworks.asi`. Under `[Shop]`, 1 sells an item and 0 hides it. Under `[Prices]` you set prices in dollars. Under `[Notice]`, `ShowAtStart=0` hides the banner shown after loading. Restart the game after a change.
+### 🏎️ Suspension
 
-## Good to know
+| Page | Options | What it does |
+|---|:---:|---|
+| **Ride Height** | 10 | From 20 cm lower to 20 cm higher |
+| **Suspension Stiffness** | 3 | 15%, 30% or 50% stiffer |
+
+### 🛞 Wheels & Tyres
+
+| Page | Options | What it does |
+|---|:---:|---|
+| **Tyre Grip** | 3 | 8%, 16% or 25% more grip |
+| **Overall Wheel Size** | 7 | -5 cm to +15 cm |
+| **Wheel Width** | 5 | -3 cm to +12 cm |
+| **Wheel Camber** | 7 | -18 to +12 |
+| **Track Width** | 6 | -2 cm to +10 cm |
+
+### 🛡️ Protection
+
+| Page | Options | What it does |
+|---|:---:|---|
+| **Body Armour** | 4 | About 25% less damage at stage 1, at least 80% less at stage 4 |
+| **Bulletproof Tyres** | 1 | Bullets can't burst the tyres |
+| **Bulletproof Glass** | 1 | The game's own bulletproof windows |
+
+### ⚡ Directly in the Performance tab
+
+| Page | Options | What it does |
+|---|:---:|---|
+| **Weight Reduction** | 5 | 5% to 25% less weight |
+| **Nitrous Tank** | 3 | 2, 3 or 4 times the nitrous. The car needs nitrous fitted |
+
+↩️ Changed your mind? Stock is the first entry on every page.
+
+🚗 Works on more than 200 car models. Motorcycles, boats, aircraft and some vans are not supported.
+
+## 📋 Requirements
+
+- 🎮 Game build **1.0.2.1**. On any other build the mod turns itself off.
+- 🪝 [**ViceHook**](https://github.com/0x000NULL/vicehook/releases) 0.31.0 or newer
+- 🔤 **VISE** 1.0.1, optional and only needed if the item names don't show
+
+Made with VODKA 0.9.2 and ViceHook 0.35.0. Other launchers and older ViceHook versions are untested, so reports are welcome.
+
+## 🔧 Installation
+
+1. 💾 Back up your save and close the game.
+2. 📥 Download the ZIP from [Releases](../../releases/latest).
+3. 📂 Copy `MazeSpeedworks.asi` and `MazeSpeedworks.png` from the `mods` folder into the folder that contains `ViceHook.dll`. This is your launcher's mods folder, not the game folder.
+4. 🏁 Start the game, drive into a workshop and open the **Performance** tab. The new pages are in its menus.
+
+Names missing? Updating or removing the mod? See [INSTALL.txt](INSTALL.txt).
+
+## ⚙️ Settings
+
+The first start creates `MazeSpeedworks.ini` next to the mod:
+
+- `[Shop]`: `1` sells an item, `0` hides it
+- `[Prices]`: your own prices in dollars
+- `[Notice]`: `ShowAtStart=0` hides the banner shown after loading
+
+Restart the game after a change.
+
+## 💡 Good to know
 
 - Brake force, brake balance, weight and grip work on the car **you** are driving, about a second after you take the wheel.
-- Lowering the car by 5 cm or more also makes the suspension about 12% stiffer.
-- Strong brakes with much of the force at the rear (40/60) can spin the car.
+- Lowering the car by 5 cm or more also makes the suspension stiffer.
+- Strong brakes with a 40/60 balance can spin the car. 🌀
 - The biggest wheels can clip through the arches.
 - Bulletproof windows still show bullet marks.
-- Another mod that changes the same car's brakes, weight or grip, such as Kerosene's Handling Tuner, will clash with this one. Use one of them per car.
-- Works next to Engine n' Drivetrain Swaps.
+- Don't use it together with another handling mod on the same car.
 - Single-player only.
 
-## Something doesn't work
+## 🐞 Something doesn't work?
 
-A few seconds after loading, a Maze Speedworks banner should slide in at the top of the screen. If it doesn't, the pages weren't added.
+A few seconds after loading, a banner should slide in at the top of the screen. If it doesn't, the pages weren't added.
 
-Look at `MazeSpeedworks.log`, next to `MazeSpeedworks.asi`. A good start says `Ready.` and `Workshop menus with the tuning pages: 2.`
+[Open an issue](../../issues) with the car's name and your `MazeSpeedworks.log`, which is next to the mod. The log also records your stopping distance from 50 km/h, so you can compare parts.
 
-The log also writes your stopping distance each time you brake from over 50 km/h to a standstill, so you can compare parts.
+## 🛠️ Building from source
 
-Please add this log and the car's name to a bug report.
+You need Visual Studio with C++ and the ViceHook SDK. In the x64 Native Tools prompt, run:
 
-## Credits
+```bat
+source\build.cmd C:\path\to\ViceHook\SDK
+```
 
-- **Tokochev23**: the way items and pages are added to the workshop comes from Engine n' Drivetrain Swaps (MIT). https://github.com/Tokochev23/engine-n-drivetrain-swaps
-- **Ethan Aldrich**: ViceHook and its SDK (MIT). https://github.com/0x000NULL/vicehook
+## ❤️ Credits
 
-What changed is in CHANGELOG.txt. The source code is in the `source` folder. The licence is in LICENSE.txt.
+- 👤 **maze179**: author
+- 🔩 **Tokochev23**: the way items are added to the workshop comes from [Engine n' Drivetrain Swaps](https://github.com/Tokochev23/engine-n-drivetrain-swaps) (MIT)
+- 🪝 **Ethan Aldrich**: [ViceHook](https://github.com/0x000NULL/vicehook) and its SDK (MIT)
+- 🤖 The code and cover image were made with AI (Claude)
 
-This is an unofficial fan-made mod, not affiliated with Rockstar Games or Take-Two Interactive. It contains no game files.
+Released under the [MIT licence](LICENSE.txt).
+
+---
+
+<div align="center">
+<sub>Unofficial fan-made mod, not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files.</sub>
+</div>

@@ -6,7 +6,7 @@
 
 **Workshop tuning and armour for GTA VI**
 
-![Version](https://img.shields.io/badge/version-1.3.0-ff4fb4)
+![Version](https://img.shields.io/badge/version-1.3.4-ff4fb4)
 ![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
 ![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
 ![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
@@ -17,14 +17,17 @@
 
 ---
 
-Build the car you want in the workshop you already use. Maze Speedworks adds **20 new pages** with **87 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
+Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
-## 🆕 New in 1.3.0
+## 🆕 New in 1.3.4
 
-- Six new pages with 18 upgrades: Engine Map, Gearing, Launch Control, Grip Balance, Handbrake and Steering Lock.
-- A new Drivetrain menu with Gearing, Launch Control and Grip Balance.
-- The mod checks GitHub for a new version when the game starts. If there is one, it asks you first, then downloads and installs it. The new version starts with the next game. To turn this off, set CheckAtStart=0 under [Updates] in MazeSpeedworks.ini.
-- MazeSpeedworks.log also records your 0 to 50 and 0 to 100 km/h times.
+- Engine Swap: 23 engines from other cars, each with its own power, gears and sound. You can upgrade the new engine under Full Engine.
+- Drive Type: front-wheel drive, rear-wheel drive, 4x4 or all-wheel drive.
+- Both come from Engine n' Drivetrain Swaps by Tokochev23 (MIT) and are now part of Maze Speedworks, with prices in MazeSpeedworks.ini.
+- Ride Height and Suspension Stiffness have their own Suspension menu, and Steering Lock has its own Steering menu.
+- All menus the mod uses have English names in every game language.
+
+> If you use Engine n' Drivetrain Swaps, remove EngineDrivetrainSwaps.asi: it's now included. Cars keep the engines and drive types you fitted, and prices you changed in EngineDrivetrainSwaps.ini are taken over. If you leave the old mod in, its pages are used instead of these.
 
 Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 
@@ -44,6 +47,11 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 |---|:---:|---|
 | **Ride Height** | 10 | From 20 cm lower to 20 cm higher |
 | **Suspension Stiffness** | 3 | 15%, 30% or 50% stiffer |
+
+### 🎯 Steering
+
+| Page | Options | What it does |
+|---|:---:|---|
 | **Steering Lock** | 3 | +15%, +30% or +45% steering angle |
 
 ### 🛞 Wheels & Tyres
@@ -60,6 +68,7 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 
 | Page | Options | What it does |
 |---|:---:|---|
+| **Drive Type** | 4 | Front-wheel, rear-wheel, 4x4 or all-wheel drive. The car's own type isn't listed |
 | **Gearing** | 3 | 10% longer, or 10% or 20% shorter gears |
 | **Launch Control** | 3 | 25%, 50% or 75% less wheelspin when pulling away |
 | **Grip Balance** | 3 | 4% more grip at the front, or 3% or 6% more at the rear |
@@ -76,9 +85,41 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 
 | Page | Options | What it does |
 |---|:---:|---|
+| **Engine Swap** | 23 | 23 engines from other cars, with their power, gears and sound. Upgrade it under Full Engine |
 | **Engine Map** | 3 | Three stages of extra engine power |
 | **Weight Reduction** | 5 | 5% to 25% less weight |
 | **Nitrous Tank** | 3 | 2, 3 or 4 times the nitrous. The car needs nitrous fitted |
+
+<details>
+<summary><b>All 23 engines</b></summary>
+
+| Engine | From | Price |
+|---|---|---:|
+| 2010s V12 Engine 6.5L | Pegassi Vitello | $22,000 |
+| 2010s V12 Engine 6.75L | Buckingham Jubilee | $17,000 |
+| '90s Flat-12 Engine 4.9L | '95 Grotti Cheetah | $12,500 |
+| 2010s V10 Engine 5.2L | Pegassi Tempesta | $18,000 |
+| '90s V10 Engine 8.0L | Bravado Banshee | $12,000 |
+| 2010s V8 Engine 6.2L | '19 Bravado Buffalo | $13,500 |
+| 2010s V8 Engine 5.0L | Vapid Dominator GT | $14,000 |
+| 2010s Supercharged V8 5.0L | Ocelot Jugular | $15,000 |
+| 2010s V8 Engine 5.3L | Declasse Granger 3600LX | $8,000 |
+| 2010s V8 Diesel 6.7L | Vapid Sandking XL | $11,500 |
+| '70s V8 Engine 5.7L | '74 Declasse Vamos | $5,500 |
+| '60s V8 Engine 5.7L | '68 Classique Stallion | $9,000 |
+| '60s V8 Engine 4.7L | '67 Sirius Transgressor | $6,000 |
+| '50s V8 Engine 6.4L | '59 Albany Devanity | $7,500 |
+| 2020s Flat-6 Engine 3.0L | Pfister Comet S2 | $19,000 |
+| '80s Flat-6 Engine 3.3L | '88 Pfister Comet | $11,000 |
+| '90s I6 Engine 2.6L | '90 Annis Elegy | $10,500 |
+| 2000s V6 Engine 3.5L | Fathom FR36 | $9,500 |
+| '90s I5 Engine 2.5L | '92 Willard Grouse | $4,500 |
+| '90s I4 Engine 2.0L | Emperor Sultan | $10,000 |
+| '80s I4 Engine 1.6L | '85 Karin Futo | $3,500 |
+| '80s I4 Engine 1.5L | '85 Dinka Blista | $4,000 |
+| 2020s Dual Motor Electric | Pfister Neon | $20,000 |
+
+</details>
 
 ↩️ Changed your mind? Stock is the first entry on every page.
 
@@ -115,7 +156,7 @@ Nothing is downloaded without your yes. Each file is checked against the SHA-256
 
 To turn the check off, set `CheckAtStart=0` under `[Updates]` in `MazeSpeedworks.ini`. The mod then never goes online.
 
-Version 1.2.0 and older can't do this yet, so install 1.3.0 by hand once.
+Version 1.2.0 and older can't do this yet, so install the newest version by hand once.
 
 ## ⚙️ Settings
 
@@ -137,6 +178,7 @@ Restart the game after a change.
 - The game keeps resetting tyre grip and the mod keeps setting it again, so the real gain from Tyre Grip can be smaller than the shop says.
 - Bulletproof windows still show bullet marks.
 - Don't use it together with another handling mod on the same car.
+- The game's own suspension and tyre upgrades are in the menu called Handling.
 - Single-player only.
 
 ## 🐞 Something doesn't work?
@@ -156,7 +198,7 @@ source\build.cmd C:\path\to\ViceHook\SDK
 ## ❤️ Credits
 
 - 👤 **maze179**: author
-- 🔩 **Tokochev23**: the way items are added to the workshop comes from [Engine n' Drivetrain Swaps](https://github.com/Tokochev23/engine-n-drivetrain-swaps) (MIT)
+- 🔩 **Tokochev23**: the engine swaps, the drive types and the way items and pages are added to the workshop come from [Engine n' Drivetrain Swaps](https://github.com/Tokochev23/engine-n-drivetrain-swaps) (MIT)
 - 🪝 **Ethan Aldrich**: [ViceHook](https://github.com/0x000NULL/vicehook) and its SDK (MIT)
 - 🤖 The code and cover image were made with AI (Claude)
 

@@ -1,6 +1,23 @@
 MAZE SPEEDWORKS - CHANGES
 =========================
 
+1.3.4
+- Engine Swap: 23 engines from other cars, each with its own power,
+  gears and sound. You can upgrade the new engine under Full Engine.
+- Drive Type: front-wheel drive, rear-wheel drive, 4x4 or all-wheel
+  drive.
+- Both come from Engine n' Drivetrain Swaps by Tokochev23 (MIT) and are
+  now part of Maze Speedworks, with prices in MazeSpeedworks.ini.
+- Ride Height and Suspension Stiffness have their own Suspension menu,
+  and Steering Lock has its own Steering menu.
+- All menus the mod uses have English names in every game language.
+- If you use Engine n' Drivetrain Swaps, remove
+  EngineDrivetrainSwaps.asi: it's now included. Cars keep the engines
+  and drive types you fitted, and prices you changed in
+  EngineDrivetrainSwaps.ini are taken over. If you leave the old mod in,
+  its pages are used instead of these.
+- Parts from 1.3.0 and their prices are unchanged.
+
 1.3.0
 - Six new pages with 18 upgrades: Engine Map, Gearing, Launch Control,
   Grip Balance, Handbrake and Steering Lock.

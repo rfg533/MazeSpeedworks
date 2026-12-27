@@ -37,7 +37,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.4"
+#define MOD_VERSION "1.3.5"
 
 namespace {
 
@@ -1460,24 +1460,51 @@ bool WriteFileAt(const std::wstring& path, const std::vector<uint8_t>& data) {
 
 bool Exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
 
-// All files or none. The old ones stay next to the new ones as .old.
+bool ReadFileAt(const std::wstring& path, std::vector<uint8_t>* data) {
+    data->clear();
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD size = GetFileSize(file, nullptr), got = 0;
+    bool good = size <= BIGGEST_FILE;
+    if (good) data->resize(size), good = ReadFile(file, data->data(), size, &got, nullptr) && got == size;
+    CloseHandle(file);
+    return good;
+}
+
+// All files or none. The old ones stay next to the new ones as .old. The game keeps the picture open while it runs, so a
+// file like that waits as .next, and FinishUpdate puts it in place at the next start. The plugin itself never waits.
 bool InstallFiles(const std::vector<UpdateFile>& files) {
     bool good = true;
-    for (const UpdateFile& file : files) good = good && WriteFileAt(file.target + L".new", file.data);
+    DWORD error = 0;
+    std::string at;
+    for (const UpdateFile& file : files) {
+        if (!good) break;
+        good = WriteFileAt(file.target + L".new", file.data);
+        if (!good) error = GetLastError(), at = file.name;
+    }
     std::vector<std::pair<std::wstring, bool>> done; // and if there was an old one
+    std::vector<std::wstring> waiting;
     for (size_t i = 0; good && i < files.size(); i++) {
-        const std::wstring& target = files[i].target;
+        const std::wstring &target = files[i].target, fresh = target + L".new", next = target + L".next";
         bool had = Exists(target);
         if (had) good = CopyFileW(target.c_str(), (target + L".old").c_str(), FALSE);
-        good = good && MoveFileExW((target + L".new").c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-        if (good) done.push_back({target, had});
+        if (good && MoveFileExW(fresh.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            DeleteFileW(next.c_str()); // from an update before this one
+            done.push_back({target, had});
+            continue;
+        }
+        error = GetLastError(), at = files[i].name;
+        bool open = good && (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION || error == ERROR_USER_MAPPED_FILE);
+        good = open && i + 1 < files.size() && MoveFileExW(fresh.c_str(), next.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (good) waiting.push_back(next), LogLine("a", "Update: %s is in use, it is put in place at the next start.", at.c_str());
     }
     if (good) return true;
-    LogLine("a", "Update: couldn't write the files (error %u). The old ones are put back.", (unsigned)GetLastError());
+    LogLine("a", "Update: couldn't write %s (error %u). The old files are put back.", at.c_str(), (unsigned)error);
     for (auto& [target, had] : done) {
         if (had) CopyFileW((target + L".old").c_str(), target.c_str(), FALSE);
         else DeleteFileW(target.c_str());
     }
+    for (const std::wstring& next : waiting) DeleteFileW(next.c_str());
     for (const UpdateFile& file : files) DeleteFileW((file.target + L".new").c_str());
     return false;
 }
@@ -1527,16 +1554,33 @@ void LookForUpdate() {
     g_update = UPDATE_OFFERED;
 }
 
+// Before anything opens the files: those that an update couldn't replace while the game ran.
+void FinishUpdate(const std::vector<UpdateFile>& files) {
+    for (const UpdateFile& file : files) {
+        std::wstring next = file.target + L".next";
+        if (!Exists(next)) continue;
+        bool good = MoveFileExW(next.c_str(), file.target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        LogLine("a", "Update: %s %s.", file.name.c_str(), good ? "is in place now" : "still can't be replaced");
+    }
+}
+
 bool LoadUpdate() {
-    for (UpdateFile& file : g_updateFiles) {
+    std::vector<UpdateFile> changed;
+    for (UpdateFile file : g_updateFiles) {
+        // What is the same already stays as it is.
+        if (ReadFileAt(file.target, &file.data) && _stricmp(Sha256(file.data).c_str(), file.sha256.c_str()) == 0) {
+            g_updateGot += file.size;
+            continue;
+        }
         std::string path = DOWNLOAD_PATH + g_updateTag + "/" + file.name; // both are plain ASCII
         if (!WebGet(L"github.com", std::wstring(path.begin(), path.end()), BIGGEST_FILE, &file.data, &g_updateGot)) return false;
         if (file.data.size() != file.size || _stricmp(Sha256(file.data).c_str(), file.sha256.c_str()) != 0) {
             LogLine("a", "Update: %s isn't the file GitHub describes. Nothing is changed.", file.name.c_str());
             return false;
         }
+        changed.push_back(std::move(file));
     }
-    return !g_updateStop && InstallFiles(g_updateFiles);
+    return !g_updateStop && InstallFiles(changed);
 }
 
 // The thread keeps the plugin loaded until it ends, also when ViceHook reloads its plugins meanwhile.
@@ -1867,6 +1911,7 @@ void EnsureStarted() { std::call_once(g_startOnce, Start); }
 
 void ScriptMain() {
     EnsureStarted();
+    FinishUpdate(OwnFiles());
     StartUpdateCheck();
     if (!g_ready) {
         // A game build the mod doesn't know is when an update matters most.

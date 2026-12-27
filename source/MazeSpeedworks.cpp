@@ -4,7 +4,7 @@
 // shop sells them. This puts them in the workshop. The parts are the game's own, so a save stays valid without the mod.
 //
 // The shop structures, offsets and the way to add items and pages come from Engine n' Drivetrain Swaps by Tokochev23
-// (MIT, see LICENSE.txt). Made to run next to it.
+// (MIT, see LICENSE.txt).
 //
 // 1.1.0 adds tuning. The game's height and wheel parts carry their own values. Its brake and weight parts carry zeros,
 // so brake force (with the calipers), brake balance, grip and weight are set through ViceHook on the car the player drives, by the parts that car has.
@@ -12,6 +12,9 @@
 //
 // 1.3.0 adds steering, handbrake, gearing, launch and grip balance. They use engine parts that the game lists but never
 // sells and that change nothing. The engine map uses the unsold air filters, which do add power.
+//
+// 1.3.4 includes the engine and drive type swaps of that mod, in EngineTable.h and EngineSwaps.h. With the original
+// installed too, ours stay off.
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -28,12 +31,13 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <cmath>
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.0"
+#define MOD_VERSION "1.3.4"
 
 namespace {
 
@@ -48,6 +52,8 @@ constexpr uint32_t HashName(const char* text) {
     hash ^= hash >> 11;
     return hash + (hash << 15);
 }
+
+#include "EngineTable.h"
 
 // ---- What the mod sells ----
 
@@ -794,13 +800,19 @@ bool OpenParts() {
     return done = true;
 }
 
+namespace swaps {
+extern std::atomic<bool> g_on;
+extern int g_drivePrice[DRIVE_TYPE_COUNT];
+uint32_t DriveLabel(int type);
+}
+
 // ---- Shop items ----
 
 struct OwnItem {
     uint32_t item, part;
     uint32_t originalItem, originalPart;
-    uint32_t label;
-    int price;
+    uint32_t label; // 0 keeps the name of the original
+    int price;      // below 0 keeps its price
     bool goods;
 };
 
@@ -827,6 +839,14 @@ std::vector<OwnItem> OwnItems() {
     std::vector<OwnItem> all;
     for (int good = 0; good < GOOD_COUNT; good++) all.push_back({GOODS[good].item, GOODS[good].part, DRIVE_ITEM, DRIVE_PART, GoodLabel(good), g_price[good], true});
     for (const Page& page : PAGES) all.push_back({page.stock, 0, STOCK_TRANSMISSION, 0, page.stock, 0, false});
+    if (!swaps::g_on) return all;
+    // An engine's name and price depend on the page it's on, see DressItems.
+    for (int engine = 0; engine < swaps::ENGINE_COUNT; engine++) {
+        const swaps::Family& family = swaps::FAMILIES[swaps::ENGINES[engine].family];
+        for (int stage = 0; stage < 4; stage++) all.push_back({swaps::OwnItem(engine, stage), swaps::OwnPart(engine, stage), family.items[stage], family.stages[stage], 0, -1, false});
+    }
+    for (int type = 0; type < swaps::DRIVE_TYPE_COUNT; type++) all.push_back({swaps::DriveItem(type), swaps::DrivePart(type), DRIVE_ITEM, DRIVE_PART, swaps::DriveLabel(type), swaps::g_drivePrice[type], true});
+    all.push_back({swaps::STOCK_DRIVE, 0, STOCK_TRANSMISSION, 0, swaps::STOCK_DRIVE, 0, false});
     return all;
 }
 
@@ -898,6 +918,7 @@ bool ItemsMissing() {
     for (int i = 0; i < TABLE_COUNT; i++) {
         const TableRows* rows = RowsOf(SHOP_TABLES[i]);
         if (rows && (!FindIn(*rows, SHOP_TABLES[i].rowSize, GOODS[ARMOUR_1].item) || !FindIn(*rows, SHOP_TABLES[i].rowSize, GOODS[GOOD_COUNT - 1].item))) return true;
+        if (rows && swaps::g_on && !FindIn(*rows, SHOP_TABLES[i].rowSize, swaps::OwnItem(0, 0))) return true;
     }
     return false;
 }
@@ -928,7 +949,7 @@ void AddItems(const char* when) {
                 ItemText& text = item->texts[i];
                 if (!text.count) continue;
                 text.labels = CopyArray(text.labels, text.count);
-                text.labels[0] = own.label;
+                if (own.label) text.labels[0] = own.label;
             }
         }
         if (auto* bundle = Has(added[BUNDLES], own.item) ? FindRow<ItemBundle>(BUNDLES, own.item) : nullptr) {
@@ -944,7 +965,7 @@ void AddItems(const char* when) {
                 Cost& cost = item->costs[i];
                 if (!cost.priceCount) continue;
                 if (fresh) cost.prices = CopyArray(cost.prices, cost.priceCount);
-                if (cost.prices[0].currency == DOLLARS) cost.prices[0].amount = own.price;
+                if (own.price >= 0 && cost.prices[0].currency == DOLLARS) cost.prices[0].amount = own.price;
             }
         }
     }
@@ -952,30 +973,37 @@ void AddItems(const char* when) {
             (int)added[2].size(), (int)added[3].size(), (int)added[4].size(), (int)stocked);
 }
 
+#include "EngineSwaps.h"
+
 // ---- Workshop pages ----
 
-// Menus inside Performance. The first two are the game's own, the others are ours.
+// Menus inside Performance. The first one is the game's own, renamed so all of them are in one language.
 struct Group {
     uint32_t id;
-    const char* title; // null when the game has one
+    const char* title;
 };
 constexpr uint32_t PAGE_OF_PAGES = 0xB9FDE434;
 constexpr Group GROUPS[] = {
-    {0xE9414C09, nullptr},
-    {0x160B282E, nullptr},
+    {0xE9414C09, "Brakes"},
+    {HashName("workshop_tuning_suspension_menu"), "Suspension"},
+    {HashName("workshop_tuning_steering_menu"), "Steering"},
     {HashName("workshop_tuning_wheels_menu"), "Wheels & Tyres"},
-    {HashName("workshop_tuning_protection_menu"), "Protection"},
     {HashName("workshop_tuning_drivetrain_menu"), "Drivetrain"},
+    {HashName("workshop_tuning_protection_menu"), "Protection"},
 };
+constexpr int DRIVETRAIN = 4;
+// The game's menu with its own suspension and tyre upgrades. It only gets a name in the same language.
+constexpr uint32_t HANDLING_MENU = 0x160B282E;
 
 // The menu a page belongs in, or null to put it straight into Performance.
 const Group* GroupOf(const Page& page) {
     switch (page.slot) {
     case CALIPER_SLOT: case BRAKE_SLOT: case HANDBRAKE_SLOT: return &GROUPS[0];
-    case SUSPENSION_SLOT: case STIFFNESS_SLOT: case STEERING_SLOT: return &GROUPS[1];
-    case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT: return &GROUPS[2];
-    case ARMOUR_SLOT: case TYRE_SLOT: case WINDOW_SLOT: return &GROUPS[3];
-    case GEARING_SLOT: case LAUNCH_SLOT: case BALANCE_SLOT: return &GROUPS[4];
+    case SUSPENSION_SLOT: case STIFFNESS_SLOT: return &GROUPS[1];
+    case STEERING_SLOT: return &GROUPS[2];
+    case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT: return &GROUPS[3];
+    case ARMOUR_SLOT: case TYRE_SLOT: case WINDOW_SLOT: return &GROUPS[5];
+    case GEARING_SLOT: case LAUNCH_SLOT: case BALANCE_SLOT: return &GROUPS[DRIVETRAIN];
     default: return nullptr;
     }
 }
@@ -1002,6 +1030,7 @@ void DropPages(ShopPage* parent) {
         ShopPage* page = parent->pages[i];
         bool drop = false;
         for (const Page& own : PAGES) drop |= page && page->id == own.id;
+        if (swaps::g_on) drop |= page && (page->id == swaps::SWAP_PAGE || page->id == swaps::DRIVE_PAGE);
         for (const Group& group : GROUPS) {
             if (!page || page->id != group.id || !page->pages) continue;
             DropPages(page);
@@ -1012,8 +1041,24 @@ void DropPages(ShopPage* parent) {
     parent->pageCount = left;
 }
 
-void AddPages(ShopPage* performance, const ShopPage* engines) {
+// Right below Full Engine.
+void AddSwapPage(ShopPage* performance, ShopPage* engines) {
+    if (FindPage(performance, swaps::SWAP_PAGE)) return;
+    std::vector<ShopPage*> pages(performance->pages, performance->pages + performance->pageCount);
+    pages.insert(std::find(pages.begin(), pages.end(), engines) + 1, swaps::NewSwapPage(engines));
+    performance->pages = CopyArray(pages.data(), pages.size());
+    performance->pageCount = performance->pageCapacity = (uint16_t)pages.size();
+}
+
+void AddPages(ShopPage* performance, ShopPage* engines) {
     std::vector<ShopPage*> top, menus[std::size(GROUPS)];
+    // Without our parts the pages would be empty. The game only takes new parts while it loads.
+    if (swaps::g_on && engines->pages[0] && swaps::FindPart(swaps::OwnPart(0, 0))) {
+        swaps::OpenUpgrades(engines);
+        AddSwapPage(performance, engines);
+        const ShopPage* menu = FindPage(performance, GROUPS[DRIVETRAIN].id);
+        if (!menu || !FindPage(menu, swaps::DRIVE_PAGE)) menus[DRIVETRAIN].push_back(swaps::NewDrivePage(engines));
+    }
     for (int i = 0; i < PAGE_COUNT; i++) {
         const Page& own = PAGES[i];
         const Group* group = GroupOf(own);
@@ -1052,12 +1097,13 @@ void AddPages(ShopPage* performance, const ShopPage* engines) {
 int VisitPages(ShopPage* parent, int depth, bool add) {
     if (!parent || !parent->pages) return 0;
     for (uint16_t i = 0; i < parent->pageCount; i++) {
-        const ShopPage* page = parent->pages[i];
+        ShopPage* page = parent->pages[i];
         if (!page || page->id != FULL_ENGINE_PAGE || page->pageCount != 1 || !page->items) continue;
         if (add) {
             AddPages(parent, page);
         } else {
             DropPages(parent);
+            if (swaps::g_on && page->pages[0]) swaps::CloseUpgrades(page);
         }
         return 1;
     }
@@ -1625,7 +1671,7 @@ bool ShowUpdate(ULONGLONG time) {
 
 // ---- One guarded entry for everything that touches the game's data ----
 
-enum Work { ITEMS_LOADING, ITEMS_IN_GAME, PARTS, PAGES_ADD, PAGES_REMOVE };
+enum Work { ITEMS_LOADING, ITEMS_IN_GAME, PARTS, PAGES_ADD, PAGES_REMOVE, NAMES_BACK, CARS };
 
 int DoWork(Work work) {
     switch (work) {
@@ -1633,6 +1679,8 @@ int DoWork(Work work) {
     case ITEMS_IN_GAME: AddItems("In game"); return 1;
     case PARTS: return OpenParts();
     case PAGES_ADD: return UpdatePages(true);
+    case NAMES_BACK: swaps::DressItems(false); return 1;
+    case CARS: swaps::ForgetGoneCars(); return 1;
     default: return UpdatePages(false);
     }
 }
@@ -1652,7 +1700,9 @@ int Guarded(Work work) {
 
 void* AddPartHook(PartDefinition* definition) {
     OpenPart(definition);
-    return g_origAddPart(definition);
+    void* part = g_origAddPart(definition);
+    if (swaps::g_on) swaps::AddParts(definition);
+    return part;
 }
 
 // The game unlocks its shop items once, while loading. Anything added later is never sold.
@@ -1668,6 +1718,7 @@ void* PartsInGroupHook(PartGroup* out, uint32_t group) {
         *out = {g_pageParts[i], g_pagePartCount[i], sizeof(uint32_t)};
         return out;
     }
+    if (swaps::g_on && swaps::PartsInGroup(out, group)) return out;
     return g_origPartsInGroup(out, group);
 }
 
@@ -1711,10 +1762,34 @@ void RemoveHooks() {
 void RestoreAll() {
     g_updateStop = true;
     Guarded(PAGES_REMOVE);
+    if (swaps::g_on) Guarded(NAMES_BACK);
     RemoveHooks();
 }
 
 // ---- Setup ----
+
+// [Shop] and [Prices] of the engines and drive types. Prices set in the original mod's file are taken over once.
+void LoadSwapSettings(const std::string& ini) {
+    std::string old = ini;
+    old.replace(old.find_last_of("\\/") + 1, std::string::npos, "EngineDrivetrainSwaps.ini");
+    auto load = [&](const std::string& key, const char* oldKey, int price, bool* sold, int* cost) {
+        char text[16];
+        if (!GetPrivateProfileStringA("Shop", key.c_str(), "", text, sizeof(text), ini.c_str()))
+            WritePrivateProfileStringA("Shop", key.c_str(), GetPrivateProfileIntA("Shop", oldKey, 1, old.c_str()) ? "1" : "0", ini.c_str());
+        if (!GetPrivateProfileStringA("Prices", key.c_str(), "", text, sizeof(text), ini.c_str()))
+            WritePrivateProfileStringA("Prices", key.c_str(), std::to_string((int)GetPrivateProfileIntA("Prices", oldKey, price, old.c_str())).c_str(), ini.c_str());
+        *sold = GetPrivateProfileIntA("Shop", key.c_str(), 1, ini.c_str()) != 0;
+        *cost = std::clamp((int)GetPrivateProfileIntA("Prices", key.c_str(), price, ini.c_str()), 0, 10000000);
+    };
+    for (int engine = 0; engine < swaps::ENGINE_COUNT; engine++) {
+        const swaps::Engine& own = swaps::ENGINES[engine];
+        load(std::string("Engine") + own.name, own.name, own.price, &swaps::g_sold[engine], &swaps::g_price[engine]);
+    }
+    for (int type = 0; type < swaps::DRIVE_TYPE_COUNT; type++) {
+        const swaps::DriveType& own = swaps::DRIVE_TYPES[type];
+        load(own.name, own.name, own.price, &swaps::g_driveSold[type], &swaps::g_drivePrice[type]);
+    }
+}
 
 void LoadSettings() {
     std::string ini = PathNextToPlugin(".ini");
@@ -1738,6 +1813,7 @@ void LoadSettings() {
         g_sold[good] = GetPrivateProfileIntA("Shop", GOODS[good].key, 1, ini.c_str()) != 0;
         g_price[good] = std::clamp((int)GetPrivateProfileIntA("Prices", GOODS[good].key, GOODS[good].price, ini.c_str()), 0, 10000000);
     }
+    LoadSwapSettings(ini);
     char notice[16];
     // [Notice] ShowAtStart=0 hides the banner.
     if (!GetPrivateProfileStringA("Notice", "ShowAtStart", "", notice, sizeof(notice), ini.c_str())) WritePrivateProfileStringA("Notice", "ShowAtStart", "1", ini.c_str());
@@ -1750,7 +1826,24 @@ void LoadSettings() {
     }
 }
 
-// Called from ViceHookOnLoad, so after the engine mod, which ViceHook loads earlier.
+// The workshop lists go last, so nothing is sold if the engines can't work.
+bool HookSwaps() {
+    if (swaps::OriginalInstalled()) {
+        LogLine("a", "Engine n' Drivetrain Swaps is installed too, so its engines and drive types are used instead of ours. Remove it to get ours.");
+        return false;
+    }
+    size_t before = g_hookIds.size();
+    if (Hook("car parts", swaps::RVA_APPLY_PARTS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, swaps::ApplyPartsHook, &swaps::g_origApplyParts) &&
+        Hook("car sound", swaps::RVA_PICK_CAR_SOUND, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30}, swaps::PickCarSoundHook, &swaps::g_origPickCarSound) &&
+        Hook("car sound update", swaps::RVA_CAR_SOUND_UPDATE, {0x56, 0x57, 0x53, 0xB8, 0x80, 0x10, 0x00}, swaps::CarSoundUpdateHook, &swaps::g_origCarSoundUpdate) &&
+        Hook("part tags", swaps::RVA_PART_TAGS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56}, swaps::PartTagsHook, &swaps::g_origPartTags) &&
+        Hook("parts list", swaps::RVA_PARTS_IN_SLOT, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, swaps::PartsInSlotHook, &swaps::g_origPartsInSlot) &&
+        Hook("shop parts list", swaps::RVA_PARTS_IN_SLOT_BY_SHOP, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83}, swaps::PartsInSlotByShopHook, &swaps::g_origPartsInSlotByShop)) return true;
+    for (; g_hookIds.size() > before; g_hookIds.pop_back()) hookRemove(g_hookIds.back());
+    LogLine("a", "Engine Swap and Drive Type are off. The rest of the mod works without them.");
+    return false;
+}
+
 void Start() {
     LogLine("w", "Maze Speedworks " MOD_VERSION);
     g_game = (uint8_t*)getGameImage(&g_gameSize);
@@ -1759,10 +1852,14 @@ void Start() {
         return;
     }
     LoadSettings();
+    swaps::g_on = HookSwaps();
     g_ready = Hook("part catalogue", RVA_ADD_PART, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53}, AddPartHook, &g_origAddPart) &&
               Hook("item unlocks", RVA_UNLOCK_ITEMS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, UnlockItemsHook, &g_origUnlockItems) &&
               Hook("part groups", RVA_PARTS_IN_GROUP, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x4C}, PartsInGroupHook, &g_origPartsInGroup);
-    if (!g_ready) RemoveHooks();
+    if (!g_ready) {
+        swaps::g_on = false;
+        RemoveHooks();
+    }
     LogLine("a", g_ready ? "Ready." : "The mod is off.");
 }
 
@@ -1784,7 +1881,12 @@ void ScriptMain() {
         textLabelSet(page.text, page.about);
         textLabelSet(page.stock, page.stockTitle);
     }
-    for (const Group& group : GROUPS) if (group.title) textLabelSet(group.id, group.title);
+    for (const Group& group : GROUPS) textLabelSet(group.id, group.title);
+    textLabelSet(HANDLING_MENU, "Handling");
+    if (swaps::g_on) {
+        swaps::SetNames();
+        if (!swaps::FindPart(swaps::OwnPart(0, 0))) LogLine("a", "Restart the game to get the engines. It only takes new parts while loading.");
+    }
     int menus = -1;
     Vehicle last;
     ULONGLONG nextParts = 0, nextPages = 0, nextMeasure = 0;
@@ -1818,6 +1920,7 @@ void ScriptMain() {
         if (Guarded(PARTS)) {
             Guarded(ITEMS_IN_GAME);
             int found = Guarded(PAGES_ADD);
+            if (swaps::g_on) Guarded(CARS);
             if (found != menus) LogLine("a", "Workshop menus with the tuning pages: %d.", found);
             menus = found;
         }

@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.1.2 - INSTALLATION
+MAZE SPEEDWORKS 1.2.0 - INSTALLATION
 ====================================
 By maze179
 
@@ -13,10 +13,13 @@ INSTALL
 1. Open the folder that contains ViceHook.dll. This is your launcher's
    mods folder, not the game folder. For VODKA it is usually:
    %LOCALAPPDATA%\VODKA\mods
-2. Copy mods\MazeSpeedworks.asi from this archive into that folder.
-3. Start the game and load your save.
+2. Copy MazeSpeedworks.asi and MazeSpeedworks.png from the mods folder of
+   this archive into that folder.
+3. Start the game and load your save. A banner at the top of the screen
+   shows that the mod works.
 4. Drive a car into a workshop and open the Performance tab.
-   The new pages are at the end of the list.
+   The new pages are in the Brakes, Suspension, Wheels & Tyres and
+   Protection menus. Weight Reduction and Nitrous Tank are in the tab itself.
 
 Reloading plugins while the game runs is not enough. The items are only
 added while the game loads.
@@ -28,16 +31,17 @@ scripts\maze_speedworks_names.luau into VISE's scripts folder, for VODKA:
 Then restart the game. Without VISE you don't need this file.
 
 UPDATE
-Close the game and replace MazeSpeedworks.asi (and the .luau file, if you
-use it). Your MazeSpeedworks.ini with prices is kept.
+Close the game, replace MazeSpeedworks.asi and add MazeSpeedworks.png.
+If you use the .luau file, replace it too. Your
+MazeSpeedworks.ini with prices is kept.
 
 UNINSTALL
 1. In the workshop, put your cars back to the stock entry on every page you
    used, then save. The parts belong to the game itself, but loading a save
    with them fitted after removing the mod hasn't been tested.
 2. Close the game.
-3. Delete MazeSpeedworks.asi, MazeSpeedworks.ini and MazeSpeedworks.log from
-   the mods folder, and maze_speedworks_names.luau from the scripts folder.
+3. Delete MazeSpeedworks.asi, .png, .ini and .log from the mods folder, and
+   maze_speedworks_names.luau from the scripts folder.
 
 DON'T INSTALL IT TWICE
 Keep only one copy of this mod. The early test version was called

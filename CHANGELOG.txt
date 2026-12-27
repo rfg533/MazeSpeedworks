@@ -1,0 +1,15 @@
+MAZE SPEEDWORKS - CHANGES
+=========================
+
+1.2.0
+- The new pages are sorted into menus: Brakes, Suspension, Wheels & Tyres
+  and Protection. Weight Reduction and Nitrous Tank stay directly in the
+  Performance tab.
+- The workshop camera now shows the part you are changing. Before, it
+  stayed on the engine.
+- A small banner after loading shows that the mod works. You can turn it
+  off in MazeSpeedworks.ini.
+- Parts and prices are the same as in 1.1.2.
+
+1.1.2
+- First public release.

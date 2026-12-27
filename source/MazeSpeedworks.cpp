@@ -24,10 +24,11 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <cmath>
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.1.2"
+#define MOD_VERSION "1.2.0"
 
 namespace {
 
@@ -720,6 +721,24 @@ struct OwnItem {
     bool goods;
 };
 
+// One of the game's own items for the same place on the car. The workshop's camera goes by the item's category.
+uint32_t CategoryItem(uint32_t item) {
+    for (const Page& page : PAGES) {
+        for (int good = page.first; good <= page.last; good++) {
+            if (GOODS[good].item != item) continue;
+            switch (page.slot) {
+            case CALIPER_SLOT: return 0x2FA30D9B;
+            case BRAKE_SLOT: return 0x7C93231C;
+            case SUSPENSION_SLOT: case STIFFNESS_SLOT: return 0x241C61F0;
+            case TYRE_SLOT: case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT: return 0x46A56927; // tyres
+            case ARMOUR_SLOT: case WINDOW_SLOT: case WEIGHT_SLOT: return GOODS[GLASS].item; // from the side
+            default: return TURBO_ITEM;
+            }
+        }
+    }
+    return TURBO_ITEM;
+}
+
 std::vector<OwnItem> OwnItems() {
     std::vector<OwnItem> all;
     for (int good = 0; good < GOOD_COUNT; good++) all.push_back({GOODS[good].item, GOODS[good].part, DRIVE_ITEM, DRIVE_PART, GoodLabel(good), g_price[good], true});
@@ -812,11 +831,12 @@ void AddItems(const char* when) {
     if (auto* database = *(StockDatabase**)(g_game + RVA_STOCK_DATABASE)) {
         for (uint16_t i = 0; i < database->count; i++) stocked += AddRows(&database->stocks[i].items, STOCK_ROW_SIZE, false).size();
     }
-    auto* turbo = FindRow<ItemKind>(KINDS, TURBO_ITEM);
     for (const OwnItem& own : OwnItems()) {
-        if (auto* kind = Has(added[KINDS], own.item) && own.goods && turbo ? FindRow<ItemKind>(KINDS, own.item) : nullptr) {
-            kind->category = turbo->category;
-            kind->categoryId = turbo->categoryId;
+        auto* like = own.goods ? FindRow<ItemKind>(KINDS, CategoryItem(own.item)) : nullptr;
+        if (own.goods && !like) like = FindRow<ItemKind>(KINDS, TURBO_ITEM);
+        if (auto* kind = Has(added[KINDS], own.item) && like ? FindRow<ItemKind>(KINDS, own.item) : nullptr) {
+            kind->category = like->category;
+            kind->categoryId = like->categoryId;
         }
         if (auto* item = Has(added[NAMES], own.item) ? FindRow<ShopItem>(NAMES, own.item) : nullptr) {
             item->texts = CopyArray(item->texts, item->textCount);
@@ -850,18 +870,69 @@ void AddItems(const char* when) {
 
 // ---- Workshop pages ----
 
-bool HasPage(const ShopPage* parent, uint32_t id) {
-    for (uint16_t i = 0; i < parent->pageCount; i++) {
-        if (parent->pages[i] && parent->pages[i]->id == id) return true;
+// Menus inside Performance. The first two are the game's own, the others are ours.
+struct Group {
+    uint32_t id;
+    const char* title; // null when the game has one
+};
+constexpr uint32_t PAGE_OF_PAGES = 0xB9FDE434;
+constexpr Group GROUPS[] = {
+    {0xE9414C09, nullptr},
+    {0x160B282E, nullptr},
+    {HashName("workshop_tuning_wheels_menu"), "Wheels & Tyres"},
+    {HashName("workshop_tuning_protection_menu"), "Protection"},
+};
+
+// The menu a page belongs in, or null to put it straight into Performance.
+const Group* GroupOf(const Page& page) {
+    switch (page.slot) {
+    case CALIPER_SLOT: case BRAKE_SLOT: return &GROUPS[0];
+    case SUSPENSION_SLOT: case STIFFNESS_SLOT: return &GROUPS[1];
+    case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT: return &GROUPS[2];
+    case ARMOUR_SLOT: case TYRE_SLOT: case WINDOW_SLOT: return &GROUPS[3];
+    default: return nullptr;
     }
-    return false;
+}
+
+ShopPage* FindPage(const ShopPage* parent, uint32_t id) {
+    for (uint16_t i = 0; i < parent->pageCount; i++) {
+        if (parent->pages[i] && parent->pages[i]->id == id) return parent->pages[i];
+    }
+    return nullptr;
+}
+
+void AppendPages(ShopPage* parent, const std::vector<ShopPage*>& added) {
+    if (added.empty()) return;
+    std::vector<ShopPage*> pages(parent->pages, parent->pages + parent->pageCount);
+    pages.insert(pages.end(), added.begin(), added.end());
+    parent->pages = CopyArray(pages.data(), pages.size());
+    parent->pageCount = parent->pageCapacity = (uint16_t)pages.size();
+}
+
+// Takes our pages out again, and the menus that are empty then.
+void DropPages(ShopPage* parent) {
+    uint16_t left = 0;
+    for (uint16_t i = 0; i < parent->pageCount; i++) {
+        ShopPage* page = parent->pages[i];
+        bool drop = false;
+        for (const Page& own : PAGES) drop |= page && page->id == own.id;
+        for (const Group& group : GROUPS) {
+            if (!page || page->id != group.id || !page->pages) continue;
+            DropPages(page);
+            drop |= !page->pageCount;
+        }
+        if (!drop) parent->pages[left++] = page;
+    }
+    parent->pageCount = left;
 }
 
 void AddPages(ShopPage* performance, const ShopPage* engines) {
-    std::vector<ShopPage*> pages(performance->pages, performance->pages + performance->pageCount);
+    std::vector<ShopPage*> top, menus[std::size(GROUPS)];
     for (int i = 0; i < PAGE_COUNT; i++) {
         const Page& own = PAGES[i];
-        if (!g_pagePartCount[i] || HasPage(performance, own.id)) continue;
+        const Group* group = GroupOf(own);
+        const ShopPage* menu = group ? FindPage(performance, group->id) : performance;
+        if (!g_pagePartCount[i] || (menu && FindPage(menu, own.id))) continue;
         auto* parts = new ShopPage{};
         parts->id = own.group;
         parts->type = PAGE_OF_PARTS;
@@ -875,11 +946,21 @@ void AddPages(ShopPage* performance, const ShopPage* engines) {
         page->items = CopyArray(engines->items, engines->itemCount);
         page->itemCapacity = page->itemCount;
         if (page->itemCount) page->items[0].item = own.stock;
-        pages.push_back(page);
+        (group ? menus[group - GROUPS] : top).push_back(page);
     }
-    if (pages.size() == performance->pageCount) return;
-    performance->pages = CopyArray(pages.data(), pages.size());
-    performance->pageCount = performance->pageCapacity = (uint16_t)pages.size();
+    std::vector<ShopPage*> added;
+    for (size_t i = 0; i < std::size(GROUPS); i++) {
+        ShopPage* menu = menus[i].empty() ? nullptr : FindPage(performance, GROUPS[i].id);
+        if (!menu && !menus[i].empty()) {
+            menu = new ShopPage{};
+            menu->id = GROUPS[i].id;
+            menu->type = PAGE_OF_PAGES;
+            added.push_back(menu);
+        }
+        if (menu) AppendPages(menu, menus[i]);
+    }
+    added.insert(added.end(), top.begin(), top.end());
+    AppendPages(performance, added);
 }
 
 int VisitPages(ShopPage* parent, int depth, bool add) {
@@ -890,14 +971,7 @@ int VisitPages(ShopPage* parent, int depth, bool add) {
         if (add) {
             AddPages(parent, page);
         } else {
-            std::vector<ShopPage*> left;
-            for (uint16_t j = 0; j < parent->pageCount; j++) {
-                bool ours = false;
-                for (const Page& own : PAGES) ours |= parent->pages[j]->id == own.id;
-                if (!ours) left.push_back(parent->pages[j]);
-            }
-            std::copy(left.begin(), left.end(), parent->pages);
-            parent->pageCount = (uint16_t)left.size();
+            DropPages(parent);
         }
         return 1;
     }
@@ -1023,6 +1097,56 @@ Vehicle DrivenCar() {
     return car.valid() && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == player ? car : Vehicle{};
 }
 
+// ---- The banner shown once when the mod is ready ----
+
+constexpr const char* BANNER_TEXT = "Mod loaded, version " MOD_VERSION;
+constexpr float BANNER_SHAPE = 1200.0f / 300.0f; // of the picture MazeSpeedworks.png
+bool g_bannerOn = true;
+
+// Width to height of the game's window.
+float WindowShape() {
+    HWND window = GetForegroundWindow();
+    DWORD process = 0;
+    RECT r{};
+    if (window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId() && GetClientRect(window, &r) && r.right > 0 && r.bottom > 0) return (float)r.right / r.bottom;
+    return 16.0f / 9;
+}
+
+// Every frame while it returns true: slides in from the top, stays, and slides out.
+bool DrawBanner(ULONGLONG time) {
+    constexpr ULONGLONG SLIDE = 450, STAY = 7000;
+    static ULONGLONG start = 0;
+    static int picture = -1;
+    if (!start) {
+        start = time;
+        picture = createTexture(PathNextToPlugin(".png").c_str());
+        LogLine("a", "Banner: %s.", picture >= 0 ? "shown" : "shown without its picture");
+    }
+    ULONGLONG age = time - start;
+    if (age >= STAY) return false;
+    float in = std::min(1.0f, std::min(age, STAY - age) / (float)SLIDE);
+    in = in * (2 - in);
+    float screen = WindowShape();
+    // Sizes in parts of the window's height, so it looks the same on a wide screen.
+    float h = 0.091f, w = h * BANNER_SHAPE / screen, x = 0.5f - w / 2, y = -h + in * (h + 0.04f);
+    if (picture >= 0) drawImage(picture, x, y, w, h, in);
+    else {
+        drawRect(x, y, w, h, 0x3A1168E6);
+        drawTextFont("Maze Speedworks", x + w * 0.29f, y + h * 0.2f, h * 0.3f, 0xFFFFFFFF, 0, 2);
+    }
+    drawTextFont(BANNER_TEXT, x + w * 0.535f, y + h * 0.62f, h * 0.15f, 0x62FFF2FF, 0, 3);
+    return true;
+}
+
+// The player is in the world and the picture is there, for two seconds in a row.
+bool WorldReady(ULONGLONG time) {
+    static ULONGLONG since = 0;
+    bool ready = PLAYER::PLAYER_PED_ID().valid() && !CAM::IS_SCREEN_FADED_OUT() && !DLC::GET_IS_LOADING_SCREEN_ACTIVE();
+    if (!ready) since = 0;
+    else if (!since) since = time;
+    return since && time - since >= 2000;
+}
+
 // ---- One guarded entry for everything that touches the game's data ----
 
 enum Work { ITEMS_LOADING, ITEMS_IN_GAME, PARTS, PAGES_ADD, PAGES_REMOVE };
@@ -1137,6 +1261,10 @@ void LoadSettings() {
         g_sold[good] = GetPrivateProfileIntA("Shop", GOODS[good].key, 1, ini.c_str()) != 0;
         g_price[good] = std::clamp((int)GetPrivateProfileIntA("Prices", GOODS[good].key, GOODS[good].price, ini.c_str()), 0, 10000000);
     }
+    char notice[16];
+    // [Notice] ShowAtStart=0 hides the banner.
+    if (!GetPrivateProfileStringA("Notice", "ShowAtStart", "", notice, sizeof(notice), ini.c_str())) WritePrivateProfileStringA("Notice", "ShowAtStart", "1", ini.c_str());
+    g_bannerOn = GetPrivateProfileIntA("Notice", "ShowAtStart", 1, ini.c_str()) != 0;
     for (int i = 0; i < PAGE_COUNT; i++) {
         g_pagePartCount[i] = 0;
         for (int good = PAGES[i].first; good <= PAGES[i].last; good++) {
@@ -1172,6 +1300,7 @@ void ScriptMain() {
         textLabelSet(page.text, page.about);
         textLabelSet(page.stock, page.stockTitle);
     }
+    for (const Group& group : GROUPS) if (group.title) textLabelSet(group.id, group.title);
     int menus = -1;
     Vehicle last;
     ULONGLONG nextParts = 0, nextPages = 0, nextMeasure = 0;
@@ -1191,7 +1320,12 @@ void ScriptMain() {
         } else {
             last = {};
         }
-        scriptWait(car.valid() ? 0 : 50);
+        // Only when the pages are in the workshops, so the banner means that the mod works.
+        static bool ready = false;
+        if (g_bannerOn && menus > 0 && !ready) ready = WorldReady(time);
+        bool banner = g_bannerOn && ready;
+        if (banner && !DrawBanner(time)) banner = g_bannerOn = false;
+        scriptWait(car.valid() || banner ? 0 : 50);
         if (time < nextPages) continue;
         nextPages = time + 5000;
         // The pages come last, so nothing is offered before it can be fitted.

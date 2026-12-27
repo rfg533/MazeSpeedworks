@@ -112,6 +112,8 @@ local LABELS = {
     [0x1A3B44D6] = "Track Width",
     [0x591B8B50] = "Wheels pushed out or tucked into the arches.",
     [0x46BBEEDA] = "Stock Track",
+    [0x32798194] = "Wheels & Tyres",
+    [0xA3C1A86A] = "Protection",
 }
 
 -- vise.gameui.text_override also takes labels the game has no text for, which

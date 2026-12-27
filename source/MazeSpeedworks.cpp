@@ -1,0 +1,1225 @@
+// Maze Speedworks by maze179, a ViceHook plugin for GTA VI build 1.0.2.1.
+//
+// The game already has body armour, bulletproof tyres and bulletproof glass, and lists them for 206 car models, but no
+// shop sells them. This puts them in the workshop. The parts are the game's own, so a save stays valid without the mod.
+//
+// The shop structures, offsets and the way to add items and pages come from Engine n' Drivetrain Swaps by Tokochev23
+// (MIT, see LICENSE.txt). Made to run next to it.
+//
+// 1.1.0 adds tuning. The game's height and wheel parts carry their own values. Its brake and weight parts carry zeros,
+// so brake force (with the calipers), brake balance, grip and weight are set through ViceHook on the car the player drives, by the parts that car has.
+// Stiffness and the nitrous tank are written into three unused, empty part records each.
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <intrin.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+#include "main.h"
+#include "natives.h"
+
+#define MOD_VERSION "1.1.2"
+
+namespace {
+
+constexpr uint32_t HashName(const char* text) {
+    uint32_t hash = 0;
+    for (; *text; text++) {
+        hash += (uint8_t)*text;
+        hash += hash << 10;
+        hash ^= hash >> 6;
+    }
+    hash += hash << 3;
+    hash ^= hash >> 11;
+    return hash + (hash << 15);
+}
+
+// ---- What the mod sells ----
+
+constexpr uint32_t ARMOUR_SLOT = 0x76694229; // body_armour
+constexpr uint32_t TYRE_SLOT = 0xC496B855;   // tyre_armour
+constexpr uint32_t WINDOW_SLOT = 0xBF7DCC43; // windows
+constexpr uint32_t BRAKE_SLOT = 0x3A25339A;
+constexpr uint32_t WEIGHT_SLOT = 0x9C0E774C;
+constexpr uint32_t GRIP_SLOT = 0x53964537;      // fuel system: listed by the game, but its parts are empty
+constexpr uint32_t STIFFNESS_SLOT = 0x8A9ADBB6; // exhaust manifold: the same
+constexpr uint32_t TANK_SLOT = 0x21637767;      // cooling: the same
+constexpr uint32_t SUSPENSION_SLOT = 0xE6DE018F;
+constexpr uint32_t WHEEL_SIZE_SLOT = 0x70CC453C;
+constexpr uint32_t WHEEL_WIDTH_SLOT = 0xAFF34718;
+constexpr uint32_t CAMBER_SLOT = 0x22102152;
+constexpr uint32_t TRACK_SLOT = 0x2709D15C;
+constexpr uint32_t CALIPER_SLOT = 0xE2F7859B;
+
+struct Good {
+    const char* key;   // in the .ini
+    const char* title; // in the workshop
+    uint32_t part;     // the game's part
+    uint32_t item;     // its shop item
+    int price;
+};
+enum { ARMOUR_1, ARMOUR_2, ARMOUR_3, ARMOUR_4, TYRES, GLASS,
+       CALIPERS_1, CALIPERS_2, CALIPERS_3, CALIPERS_4, CALIPERS_5, CALIPERS_6,
+       BIAS_1, BIAS_2, BIAS_3, BIAS_4, BIAS_5, BIAS_6,
+       BIAS_7, BIAS_8, WEIGHT_1, WEIGHT_2, WEIGHT_3, WEIGHT_4,
+       WEIGHT_5, GRIP_1, GRIP_2, GRIP_3, HEIGHT_1, HEIGHT_2,
+       HEIGHT_3, HEIGHT_4, HEIGHT_5, HEIGHT_6, HEIGHT_7, HEIGHT_8,
+       HEIGHT_9, HEIGHT_10, STIFFNESS_1, STIFFNESS_2, STIFFNESS_3, TANK_1,
+       TANK_2, TANK_3, SIZE_1, SIZE_2, SIZE_3, SIZE_4,
+       SIZE_5, SIZE_6, SIZE_7, WIDTH_1, WIDTH_2, WIDTH_3,
+       WIDTH_4, WIDTH_5, CAMBER_1, CAMBER_2, CAMBER_3, CAMBER_4,
+       CAMBER_5, CAMBER_6, CAMBER_7, TRACK_1, TRACK_2, TRACK_3,
+       TRACK_4, TRACK_5, TRACK_6, GOOD_COUNT };
+constexpr Good GOODS[GOOD_COUNT] = {
+    {"Armour1", "Body Armour, Stage 1", 0xCDFB47AB, HashName("workshop_armour_item_1"), 4000},
+    {"Armour2", "Body Armour, Stage 2", 0xDB37E224, HashName("workshop_armour_item_2"), 8000},
+    {"Armour3", "Body Armour, Stage 3", 0xF9951EE2, HashName("workshop_armour_item_3"), 14000},
+    {"Armour4", "Body Armour, Stage 4", 0x06F8B9A9, HashName("workshop_armour_item_4"), 22000},
+    {"BulletproofTyres", "Bulletproof Tyres", 0x814A5969, HashName("workshop_armour_item_tyres"), 6000},
+    {"BulletproofGlass", "Bulletproof Glass", 0xB8F23806, 0x8E14171F, 2500},
+    {"Calipers4Piston1", "4-Piston Calipers, Style 1, +20% Force", 0xFB34BC59, HashName("workshop_tuning_item_zacisk4tlok1"), 2500},
+    {"Calipers4Piston2", "4-Piston Calipers, Style 2, +30% Force", 0x0EF5E3DB, HashName("workshop_tuning_item_zacisk4tlok2"), 4000},
+    {"Calipers4Piston3", "4-Piston Calipers, Style 3, +40% Force", 0xFAA5BB2F, HashName("workshop_tuning_item_zacisk4tlok3"), 6000},
+    {"Calipers6Piston1", "6-Piston Calipers, Style 1, +50% Force", 0xE60939AE, HashName("workshop_tuning_item_zacisk6tlok1"), 8000},
+    {"Calipers6Piston2", "6-Piston Calipers, Style 2, +60% Force", 0x93E49562, HashName("workshop_tuning_item_zacisk6tlok2"), 10000},
+    {"Calipers6Piston3", "6-Piston Calipers, Style 3, +70% Force", 0xC49476C1, HashName("workshop_tuning_item_zacisk6tlok3"), 12000},
+    {"BrakeBalance40", "Front 40%, Rear 60%", 0xF621A912, HashName("workshop_tuning_item_rozklad40"), 1000},
+    {"BrakeBalance45", "Front 45%, Rear 55%", 0x73B3A434, HashName("workshop_tuning_item_rozklad45"), 1000},
+    {"BrakeBalance50", "Front 50%, Rear 50%", 0x337F59A5, HashName("workshop_tuning_item_rozklad50"), 1000},
+    {"BrakeBalance55", "Front 55%, Rear 45%", 0xD5471D36, HashName("workshop_tuning_item_rozklad55"), 1000},
+    {"BrakeBalance60", "Front 60%, Rear 40%", 0xCF4C59E0, HashName("workshop_tuning_item_rozklad60"), 1000},
+    {"BrakeBalance65", "Front 65%, Rear 35%", 0x075449EB, HashName("workshop_tuning_item_rozklad65"), 1000},
+    {"BrakeBalance70", "Front 70%, Rear 30%", 0x1890EC64, HashName("workshop_tuning_item_rozklad70"), 1000},
+    {"BrakeBalance75", "Front 75%, Rear 25%", 0xE9C70ED1, HashName("workshop_tuning_item_rozklad75"), 1000},
+    {"Weight5", "Weight Reduction, -5%", 0x4D055823, HashName("workshop_tuning_item_masa5"), 3000},
+    {"Weight10", "Weight Reduction, -10%", 0xA3D0BA5D, HashName("workshop_tuning_item_masa10"), 6500},
+    {"Weight15", "Weight Reduction, -15%", 0x0479470C, HashName("workshop_tuning_item_masa15"), 11000},
+    {"Weight20", "Weight Reduction, -20%", 0xDABC7393, HashName("workshop_tuning_item_masa20"), 17000},
+    {"Weight25", "Weight Reduction, -25%", 0xE7430CA0, HashName("workshop_tuning_item_masa25"), 25000},
+    {"Grip1", "Sport Compound, +8% Grip", 0x46501005, HashName("workshop_tuning_item_przyczepnosc1"), 3000},
+    {"Grip2", "Semi-Slick Compound, +16% Grip", 0x6AA6D8B2, HashName("workshop_tuning_item_przyczepnosc2"), 7000},
+    {"Grip3", "Race Compound, +25% Grip", 0x90782454, HashName("workshop_tuning_item_przyczepnosc3"), 14000},
+    {"HeightMinus3", "Ride Height -3 cm", 0x31C205C7, HashName("workshop_tuning_item_wysokoscminus3"), 1500},
+    {"HeightMinus5", "Ride Height -5 cm", 0x2E337EAA, HashName("workshop_tuning_item_wysokoscminus5"), 2000},
+    {"HeightMinus8", "Ride Height -8 cm", 0xB6A20F91, HashName("workshop_tuning_item_wysokoscminus8"), 3000},
+    {"HeightMinus12", "Ride Height -12 cm", 0x502A439B, HashName("workshop_tuning_item_wysokoscminus12"), 4000},
+    {"HeightMinus16", "Ride Height -16 cm", 0x1732D1AD, HashName("workshop_tuning_item_wysokoscminus16"), 5000},
+    {"HeightMinus20", "Ride Height -20 cm", 0x8FB548DC, HashName("workshop_tuning_item_wysokoscminus20"), 6000},
+    {"HeightPlus4", "Ride Height +4 cm", 0x6A52D3B9, HashName("workshop_tuning_item_wysokoscplus4"), 2000},
+    {"HeightPlus8", "Ride Height +8 cm", 0x5A7A3490, HashName("workshop_tuning_item_wysokoscplus8"), 3000},
+    {"HeightPlus12", "Ride Height +12 cm", 0x1AE61FFD, HashName("workshop_tuning_item_wysokoscplus12"), 4000},
+    {"HeightPlus20", "Ride Height +20 cm", 0x5C912476, HashName("workshop_tuning_item_wysokoscplus20"), 6000},
+    {"Stiffness1", "Sport Suspension, +15% Stiffness", 0x33680B61, HashName("workshop_tuning_item_sztywnosc1"), 2500},
+    {"Stiffness2", "Firm Suspension, +30% Stiffness", 0x5D8EDFB2, HashName("workshop_tuning_item_sztywnosc2"), 5000},
+    {"Stiffness3", "Race Suspension, +50% Stiffness", 0x621AE8C6, HashName("workshop_tuning_item_sztywnosc3"), 9000},
+    {"NOS2", "Nitrous Tank x2", 0x80DB8940, HashName("workshop_tuning_item_nos2"), 4000},
+    {"NOS3", "Nitrous Tank x3", 0x85859298, HashName("workshop_tuning_item_nos3"), 8000},
+    {"NOS4", "Nitrous Tank x4", 0xF2E6ED55, HashName("workshop_tuning_item_nos4"), 14000},
+    {"WheelSizeMinus5", "Wheels -5 cm", 0x2A16C4D4, HashName("workshop_tuning_item_rozmiarminus5"), 1500},
+    {"WheelSizeMinus25", "Wheels -2.5 cm", 0x0E320D0B, HashName("workshop_tuning_item_rozmiarminus25"), 1000},
+    {"WheelSizePlus25", "Wheels +2.5 cm", 0x5DA0AA08, HashName("workshop_tuning_item_rozmiarplus25"), 1500},
+    {"WheelSizePlus5", "Wheels +5 cm", 0x391FE107, HashName("workshop_tuning_item_rozmiarplus5"), 2500},
+    {"WheelSizePlus75", "Wheels +7.5 cm", 0x0F980DF8, HashName("workshop_tuning_item_rozmiarplus75"), 3500},
+    {"WheelSizePlus10", "Wheels +10 cm", 0xEAC5444F, HashName("workshop_tuning_item_rozmiarplus10"), 4500},
+    {"WheelSizePlus15", "Wheels +15 cm", 0x80976C8D, HashName("workshop_tuning_item_rozmiarplus15"), 6000},
+    {"WheelWidthMinus3", "Wheel Width -3 cm", 0xED3E1ED2, HashName("workshop_tuning_item_szerokoscminus3"), 1000},
+    {"WheelWidthPlus3", "Wheel Width +3 cm", 0x8436FB70, HashName("workshop_tuning_item_szerokoscplus3"), 1500},
+    {"WheelWidthPlus6", "Wheel Width +6 cm", 0x51F996F6, HashName("workshop_tuning_item_szerokoscplus6"), 2500},
+    {"WheelWidthPlus9", "Wheel Width +9 cm", 0x088A841D, HashName("workshop_tuning_item_szerokoscplus9"), 3500},
+    {"WheelWidthPlus12", "Wheel Width +12 cm", 0x2646BF95, HashName("workshop_tuning_item_szerokoscplus12"), 4500},
+    {"CamberMinus3", "Camber -3", 0x8B0E94B1, HashName("workshop_tuning_item_pochylenieminus3"), 1500},
+    {"CamberMinus6", "Camber -6", 0x64D74843, HashName("workshop_tuning_item_pochylenieminus6"), 1500},
+    {"CamberMinus12", "Camber -12", 0x434F8534, HashName("workshop_tuning_item_pochylenieminus12"), 1500},
+    {"CamberMinus18", "Camber -18", 0x2FD3DE3D, HashName("workshop_tuning_item_pochylenieminus18"), 1500},
+    {"CamberPlus3", "Camber +3", 0x9B50CE8F, HashName("workshop_tuning_item_pochylenieplus3"), 1500},
+    {"CamberPlus6", "Camber +6", 0xAE01F3F1, HashName("workshop_tuning_item_pochylenieplus6"), 1500},
+    {"CamberPlus12", "Camber +12", 0xB0B2794E, HashName("workshop_tuning_item_pochylenieplus12"), 1500},
+    {"TrackWidthMinus2", "Track Width -2 cm", 0xDCB69B82, HashName("workshop_tuning_item_rozstawminus2"), 1000},
+    {"TrackWidthPlus2", "Track Width +2 cm", 0xF7FDEF5A, HashName("workshop_tuning_item_rozstawplus2"), 1000},
+    {"TrackWidthPlus4", "Track Width +4 cm", 0xE75B4E15, HashName("workshop_tuning_item_rozstawplus4"), 2000},
+    {"TrackWidthPlus6", "Track Width +6 cm", 0xBCC77232, HashName("workshop_tuning_item_rozstawplus6"), 3000},
+    {"TrackWidthPlus8", "Track Width +8 cm", 0x670046A1, HashName("workshop_tuning_item_rozstawplus8"), 4000},
+    {"TrackWidthPlus10", "Track Width +10 cm", 0x38376910, HashName("workshop_tuning_item_rozstawplus10"), 5000},
+};
+constexpr uint32_t GoodLabel(int good) { return HashName("workshop_armour_name") + good; }
+
+struct Page {
+    uint32_t id; // also the label of its title
+    uint32_t text;
+    uint32_t group;
+    uint32_t slot;
+    uint32_t stock; // the entry that takes the part off again
+    int first, last;
+    const char* title;
+    const char* about;
+    const char* stockTitle;
+};
+constexpr Page PAGES[] = {
+    {HashName("menu_body_armour"), HashName("workshop_armour_body_text"), HashName("workshop_armour_body_group"), ARMOUR_SLOT,
+     HashName("workshop_armour_stock_body"), ARMOUR_1, ARMOUR_4, "Body Armour",
+     "Strengthens the body, chassis and engine. Stage 1 takes about 25% less damage, stage 4 at least 80% less.", "No Armour"},
+    {HashName("menu_tyre_armour"), HashName("workshop_armour_tyre_text"), HashName("workshop_armour_tyre_group"), TYRE_SLOT,
+     HashName("workshop_armour_stock_tyres"), TYRES, TYRES, "Bulletproof Tyres",
+     "Tyres that bullets can't burst.", "Standard Tyres"},
+    {HashName("workshop_armour_glass_page"), HashName("workshop_armour_glass_text"), HashName("workshop_armour_glass_group"), WINDOW_SLOT,
+     HashName("workshop_armour_stock_glass"), GLASS, GLASS, "Bulletproof Glass",
+     "Windows that stop bullets.", "Standard Glass"},
+    {HashName("workshop_tuning_calipers_page"), HashName("workshop_tuning_calipers_text"), HashName("workshop_tuning_calipers_group"), CALIPER_SLOT,
+     HashName("workshop_tuning_calipers_stock"), CALIPERS_1, CALIPERS_6, "Brakes & Calipers",
+     "Bigger calipers behind the rims and stronger braking. Works best with grippy tyres.", "Stock Brakes"},
+    {HashName("workshop_tuning_bias_page"), HashName("workshop_tuning_bias_text"), HashName("workshop_tuning_bias_group"), BRAKE_SLOT,
+     HashName("workshop_tuning_bias_stock"), BIAS_1, BIAS_8, "Brake Balance",
+     "How much of the braking goes to the front wheels. Less at the front makes the rear slide more easily.", "Stock Balance"},
+    {HashName("workshop_tuning_weight_page"), HashName("workshop_tuning_weight_text"), HashName("workshop_tuning_weight_group"), WEIGHT_SLOT,
+     HashName("workshop_tuning_weight_stock"), WEIGHT_1, WEIGHT_5, "Weight Reduction",
+     "A lighter car pulls away and turns faster, but is easier to push around.", "Stock Weight"},
+    {HashName("workshop_tuning_grip_page"), HashName("workshop_tuning_grip_text"), HashName("workshop_tuning_grip_group"), GRIP_SLOT,
+     HashName("workshop_tuning_grip_stock"), GRIP_1, GRIP_3, "Tyre Grip",
+     "Tyre compound: shorter braking and faster corners.", "Stock Compound"},
+    {HashName("workshop_tuning_height_page"), HashName("workshop_tuning_height_text"), HashName("workshop_tuning_height_group"), SUSPENSION_SLOT,
+     HashName("workshop_tuning_height_stock"), HEIGHT_1, HEIGHT_10, "Ride Height",
+     "Lowering also makes the suspension stiffer. Raising keeps the stock stiffness.", "Stock Height"},
+    {HashName("workshop_tuning_stiffness_page"), HashName("workshop_tuning_stiffness_text"), HashName("workshop_tuning_stiffness_group"), STIFFNESS_SLOT,
+     HashName("workshop_tuning_stiffness_stock"), STIFFNESS_1, STIFFNESS_3, "Suspension Stiffness",
+     "Stiffer springs and dampers: less body roll, a rougher ride on bumps.", "Stock Stiffness"},
+    {HashName("workshop_tuning_tank_page"), HashName("workshop_tuning_tank_text"), HashName("workshop_tuning_tank_group"), TANK_SLOT,
+     HashName("workshop_tuning_tank_stock"), TANK_1, TANK_3, "Nitrous Tank",
+     "More nitrous per fill. The car needs nitrous fitted.", "Stock Tank"},
+    {HashName("workshop_tuning_size_page"), HashName("workshop_tuning_size_text"), HashName("workshop_tuning_size_group"), WHEEL_SIZE_SLOT,
+     HashName("workshop_tuning_size_stock"), SIZE_1, SIZE_7, "Overall Wheel Size",
+     "Bigger or smaller wheels. The biggest may clip the arches.", "Stock Size"},
+    {HashName("workshop_tuning_width_page"), HashName("workshop_tuning_width_text"), HashName("workshop_tuning_width_group"), WHEEL_WIDTH_SLOT,
+     HashName("workshop_tuning_width_stock"), WIDTH_1, WIDTH_5, "Wheel Width",
+     "How wide the wheels are. Mostly looks.", "Stock Width"},
+    {HashName("workshop_tuning_camber_page"), HashName("workshop_tuning_camber_text"), HashName("workshop_tuning_camber_group"), CAMBER_SLOT,
+     HashName("workshop_tuning_camber_stock"), CAMBER_1, CAMBER_7, "Wheel Camber",
+     "How far the wheels lean. Mostly looks.", "Stock Camber"},
+    {HashName("workshop_tuning_track_page"), HashName("workshop_tuning_track_text"), HashName("workshop_tuning_track_group"), TRACK_SLOT,
+     HashName("workshop_tuning_track_stock"), TRACK_1, TRACK_6, "Track Width",
+     "Wheels pushed out or tucked into the arches.", "Stock Track"},
+};
+
+// NATIVE: the part's own values do it. STIFFNESS and TANK are written into the part's record. The rest goes through ViceHook.
+enum Action { NATIVE, STIFFNESS, TANK, BRAKE_FORCE, BRAKE_BIAS, MASS, GRIP };
+struct Effect {
+    int good;
+    Action action;
+    float value;
+};
+constexpr Effect EFFECTS[] = {
+    {CALIPERS_1, BRAKE_FORCE, 1.20f},
+    {CALIPERS_2, BRAKE_FORCE, 1.30f},
+    {CALIPERS_3, BRAKE_FORCE, 1.40f},
+    {CALIPERS_4, BRAKE_FORCE, 1.50f},
+    {CALIPERS_5, BRAKE_FORCE, 1.60f},
+    {CALIPERS_6, BRAKE_FORCE, 1.70f},
+    {BIAS_1, BRAKE_BIAS, 0.40f},
+    {BIAS_2, BRAKE_BIAS, 0.45f},
+    {BIAS_3, BRAKE_BIAS, 0.50f},
+    {BIAS_4, BRAKE_BIAS, 0.55f},
+    {BIAS_5, BRAKE_BIAS, 0.60f},
+    {BIAS_6, BRAKE_BIAS, 0.65f},
+    {BIAS_7, BRAKE_BIAS, 0.70f},
+    {BIAS_8, BRAKE_BIAS, 0.75f},
+    {WEIGHT_1, MASS, 0.95f},
+    {WEIGHT_2, MASS, 0.90f},
+    {WEIGHT_3, MASS, 0.85f},
+    {WEIGHT_4, MASS, 0.80f},
+    {WEIGHT_5, MASS, 0.75f},
+    {GRIP_1, GRIP, 1.08f},
+    {GRIP_2, GRIP, 1.16f},
+    {GRIP_3, GRIP, 1.25f},
+    {HEIGHT_1, NATIVE, 0.00f},
+    {HEIGHT_2, NATIVE, 0.00f},
+    {HEIGHT_3, NATIVE, 0.00f},
+    {HEIGHT_4, NATIVE, 0.00f},
+    {HEIGHT_5, NATIVE, 0.00f},
+    {HEIGHT_6, NATIVE, 0.00f},
+    {HEIGHT_7, NATIVE, 0.00f},
+    {HEIGHT_8, NATIVE, 0.00f},
+    {HEIGHT_9, NATIVE, 0.00f},
+    {HEIGHT_10, NATIVE, 0.00f},
+    {STIFFNESS_1, STIFFNESS, 0.15f},
+    {STIFFNESS_2, STIFFNESS, 0.30f},
+    {STIFFNESS_3, STIFFNESS, 0.50f},
+    {TANK_1, TANK, 1.00f},
+    {TANK_2, TANK, 2.00f},
+    {TANK_3, TANK, 3.00f},
+    {SIZE_1, NATIVE, 0.00f},
+    {SIZE_2, NATIVE, 0.00f},
+    {SIZE_3, NATIVE, 0.00f},
+    {SIZE_4, NATIVE, 0.00f},
+    {SIZE_5, NATIVE, 0.00f},
+    {SIZE_6, NATIVE, 0.00f},
+    {SIZE_7, NATIVE, 0.00f},
+    {WIDTH_1, NATIVE, 0.00f},
+    {WIDTH_2, NATIVE, 0.00f},
+    {WIDTH_3, NATIVE, 0.00f},
+    {WIDTH_4, NATIVE, 0.00f},
+    {WIDTH_5, NATIVE, 0.00f},
+    {CAMBER_1, NATIVE, 0.00f},
+    {CAMBER_2, NATIVE, 0.00f},
+    {CAMBER_3, NATIVE, 0.00f},
+    {CAMBER_4, NATIVE, 0.00f},
+    {CAMBER_5, NATIVE, 0.00f},
+    {CAMBER_6, NATIVE, 0.00f},
+    {CAMBER_7, NATIVE, 0.00f},
+    {TRACK_1, NATIVE, 0.00f},
+    {TRACK_2, NATIVE, 0.00f},
+    {TRACK_3, NATIVE, 0.00f},
+    {TRACK_4, NATIVE, 0.00f},
+    {TRACK_5, NATIVE, 0.00f},
+    {TRACK_6, NATIVE, 0.00f},
+};
+constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
+
+// The group that lists all of the above for a car, and the shop that sells the four engine stages.
+constexpr uint32_t ARMOUR_KIT_GROUP = 0x8F2D035F;
+constexpr uint32_t SUSPENSION_KIT_GROUP = 0x8B0B9C57; // cars that have it also get the brake, weight and tank parts
+constexpr uint32_t KIT_GROUPS[] = {ARMOUR_KIT_GROUP, SUSPENSION_KIT_GROUP, 0x5B02F902, 0x4F461749, 0xA8C6F574, 0xD97F54B6, 0xF0723F5A, 0xA0083EE5, 0x1B9E6579};
+constexpr uint64_t WORKSHOP_BIT = 1ull << 11;
+
+// Items ours are copied from: the unused Drive Type part (it fits every car), an engine for the name row the former
+// doesn't have, the turbo for the category (a dirty engine bay marks some others as sold out) and "Stock Transmission".
+constexpr uint32_t DRIVE_PART = 0x85D084F4;
+constexpr uint32_t DRIVE_ITEM = 0xA374FAA5;
+constexpr uint32_t ENGINE_ITEM = 0x1EE11BE3;
+constexpr uint32_t TURBO_ITEM = 0xD543D54B;
+constexpr uint32_t STOCK_TRANSMISSION = 0x14A41567;
+
+constexpr uint32_t FULL_ENGINE_PAGE = 0x4F831ED0;
+constexpr uint32_t PAGE_OF_PARTS = 0xF797A3D8;
+constexpr uint32_t DOLLARS = 0x7C407083;
+
+// ---- Offsets into game_scarlett_master.exe ----
+
+constexpr uint32_t GAME_BUILD = 1794606036; // PE timestamp of 1.0.2.1
+constexpr uintptr_t RVA_ADD_PART = 0xA79280;
+constexpr uintptr_t RVA_PARTS_IN_GROUP = 0x4AAF800;
+constexpr uintptr_t RVA_UNLOCK_ITEMS = 0x1DF7560;
+constexpr uintptr_t RVA_SHOP_PAGES = 0xABB8E50;
+constexpr uintptr_t RVA_COST_DATABASE = 0xABB9AA8;
+constexpr uintptr_t RVA_ITEM_DATABASE = 0xABB75A0;
+constexpr uintptr_t RVA_STOCK_DATABASE = 0xABB81F8;
+constexpr uintptr_t RVA_PART_CATALOGUE = 0xAB83EB8;
+constexpr uintptr_t RVA_CATALOGUE_BASE = 0xAB83EC0;
+constexpr uintptr_t RVA_MODEL_CATALOGUE = 0xA922F20;
+constexpr uintptr_t RVA_RECORDS = 0x8FE66B8; // part records: values, then a hash map of id to index
+
+struct PartDefinition {
+    void* methods;
+    uint32_t id;
+    uint32_t slot;
+    uint32_t item;
+    uint8_t unknown14[0x2C];
+    uint64_t shops; // one bit for each kind of shop that sells it
+};
+static_assert(offsetof(PartDefinition, shops) == 0x40);
+
+struct CatalogueEntry {
+    uint8_t unknown0[0x10];
+    uint8_t* definition;
+    uint8_t unknown18[8];
+    uint32_t id;
+};
+
+struct Catalogue {
+    uint8_t unknown[0x14];
+    uint32_t count;
+    uint32_t* offsets; // sorted by id
+};
+
+template <typename T>
+struct List {
+    uint32_t capacity;
+    uint32_t count;
+    T* items;
+};
+
+struct ItemText {
+    uint32_t type;
+    uint32_t* labels;
+    uint16_t count;
+};
+struct ShopItem {
+    uint32_t id;
+    uint8_t unknown4[0xC];
+    ItemText* texts;
+    uint16_t textCount;
+    uint8_t unknown1A[0x16];
+};
+struct Money {
+    uint32_t currency;
+    int amount;
+};
+struct Cost {
+    uint8_t unknown0[0x10];
+    Money* prices;
+    uint16_t priceCount;
+    uint8_t unknown1A[0x16];
+};
+struct ItemCosts {
+    uint32_t id;
+    uint8_t unknown4[0x14];
+    Cost* costs;
+    uint16_t costCount;
+};
+struct ItemKind {
+    uint32_t id;
+    uint8_t unknown4[4];
+    void* category;
+    uint32_t sameId;
+    uint32_t categoryId;
+    uint8_t unknown18[0x50];
+};
+struct ItemContent {
+    uint32_t item;
+    uint8_t unknown4[0x2C];
+};
+struct ItemBundle {
+    uint32_t id;
+    uint8_t unknown4[0x1C];
+    ItemContent* contents;
+    uint16_t contentCount;
+    uint8_t unknown2A[0x16];
+};
+static_assert(sizeof(ShopItem) == 0x30 && sizeof(Cost) == 0x30 && sizeof(ItemCosts) == 0x28 && sizeof(ItemKind) == 0x68 &&
+              sizeof(ItemBundle) == 0x40 && sizeof(ItemContent) == 0x30);
+
+struct TableRows {
+    uint32_t* data;
+    uint16_t count;
+    uint16_t capacity;
+};
+struct ShopTable {
+    uintptr_t database;
+    size_t offset;
+    size_t rowSize;
+};
+enum { KINDS, NAMES, BUNDLES, COSTS, TABLE_COUNT = 5 };
+constexpr ShopTable SHOP_TABLES[TABLE_COUNT] = {
+    {RVA_ITEM_DATABASE, 0x58, 0x68}, {RVA_ITEM_DATABASE, 0x110, 0x30}, {RVA_COST_DATABASE, 0x18, 0x40},
+    {RVA_COST_DATABASE, 0x30, 0x28}, {RVA_COST_DATABASE, 0x90, 0x20},
+};
+struct Stock {
+    uint32_t shop;
+    uint8_t unknown4[0x2C];
+    TableRows items;
+    uint8_t unknown40[0x30];
+};
+static_assert(sizeof(Stock) == 0x70);
+constexpr size_t STOCK_ROW_SIZE = 0x18;
+struct StockDatabase {
+    uint8_t unknown[0x18];
+    Stock* stocks;
+    uint16_t count;
+};
+
+struct ShopPageItem {
+    uint32_t item;
+    uint32_t unknown4[5];
+};
+struct ShopPage {
+    uint32_t id;
+    uint32_t type;
+    uint32_t flags;
+    uint32_t text; // the label below the title, or the slot of a page that shows a group
+    uint8_t unknown10[8];
+    ShopPage** pages;
+    uint16_t pageCount;
+    uint16_t pageCapacity;
+    ShopPageItem* items;
+    uint16_t itemCount;
+    uint16_t itemCapacity;
+};
+struct ShopLayout {
+    uint32_t id;
+    ShopPage** pages;
+    uint16_t pageCount;
+    uint8_t unknown12[0x16];
+};
+struct ShopPages {
+    uint8_t unknown[0x10];
+    ShopLayout* layouts;
+    uint16_t count;
+};
+static_assert(sizeof(ShopLayout) == 0x28);
+
+struct PartGroup {
+    const uint32_t* parts;
+    uint32_t count;
+    uint32_t partSize;
+};
+
+using AddPartFn = void* (*)(PartDefinition* definition);
+using UnlockItemsFn = uintptr_t (*)(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d);
+using PartsInGroupFn = void* (*)(PartGroup* out, uint32_t group);
+
+HMODULE g_module = nullptr;
+uint8_t* g_game = nullptr;
+size_t g_gameSize = 0;
+bool g_ready = false;
+std::atomic<bool> g_failed{false};
+bool g_sold[GOOD_COUNT];
+int g_price[GOOD_COUNT];
+uint32_t g_pageParts[PAGE_COUNT][GOOD_COUNT];
+uint32_t g_pagePartCount[PAGE_COUNT];
+std::vector<int> g_hookIds;
+std::once_flag g_startOnce;
+AddPartFn g_origAddPart = nullptr;
+UnlockItemsFn g_origUnlockItems = nullptr;
+PartsInGroupFn g_origPartsInGroup = nullptr;
+
+std::string PathNextToPlugin(const char* extension) {
+    char path[MAX_PATH] = {};
+    GetModuleFileNameA(g_module, path, MAX_PATH);
+    std::string result(path);
+    result.replace(result.find_last_of('.'), std::string::npos, extension);
+    return result;
+}
+
+void LogLine(const char* mode, const char* fmt, ...) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, PathNextToPlugin(".log").c_str(), mode) != 0 || !f) return;
+    va_list args;
+    va_start(args, fmt);
+    vfprintf(f, fmt, args);
+    va_end(args);
+    fputc('\n', f);
+    fclose(f);
+}
+
+// ---- Parts ----
+
+template <typename T>
+T* CopyArray(const T* items, size_t count) {
+    T* copy = new T[count ? count : 1];
+    std::copy(items, items + count, copy);
+    return copy;
+}
+
+int GoodOfPart(uint32_t part) {
+    for (int good = 0; good < GOOD_COUNT; good++) {
+        if (GOODS[good].part == part) return good;
+    }
+    return -1;
+}
+
+// The game's own parts, given a shop item and marked as sold by the workshop.
+void OpenPart(PartDefinition* definition) {
+    int good = definition ? GoodOfPart(definition->id) : -1;
+    if (good < 0) return;
+    if (!definition->item) definition->item = GOODS[good].item;
+    definition->shops |= WORKSHOP_BIT;
+}
+
+CatalogueEntry* FindEntry(uintptr_t rva, uint32_t id) {
+    auto* catalogue = *(Catalogue**)(g_game + rva);
+    auto* base = *(uint8_t**)(g_game + RVA_CATALOGUE_BASE);
+    if (!catalogue || !base || !catalogue->offsets) return nullptr;
+    uint32_t low = 0, high = catalogue->count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        uint32_t offset = catalogue->offsets[middle];
+        if (!offset) return nullptr;
+        auto* entry = (CatalogueEntry*)(base + offset);
+        if (entry->id == id) return entry;
+        if (entry->id < id) low = middle + 1;
+        else high = middle;
+    }
+    return nullptr;
+}
+
+// A model has a few kits, a kit has groups of parts, and both the group and the part say which shops may sell them.
+// Models share the groups' definitions.
+// KIT is the definition of the kit the groups are in, if any.
+void AddGroups(const List<CatalogueEntry*>& groups, uint8_t* kit, std::map<uint32_t, std::vector<uint8_t*>>* found, std::vector<uint8_t*>* kits) {
+    for (uint32_t i = 0; groups.items && i < groups.count; i++) {
+        CatalogueEntry* group = groups.items[i];
+        if (!group || !group->definition || std::find(std::begin(KIT_GROUPS), std::end(KIT_GROUPS), group->id) == std::end(KIT_GROUPS)) continue;
+        if (kit && group->id == SUSPENSION_KIT_GROUP && std::find(kits->begin(), kits->end(), kit) == kits->end()) kits->push_back(kit);
+        auto& all = (*found)[group->id];
+        if (std::find(all.begin(), all.end(), group->definition) == all.end()) all.push_back(group->definition);
+    }
+}
+
+std::map<uint32_t, std::vector<uint8_t*>> FindGroups(std::vector<uint8_t*>* suspensionKits) {
+    std::map<uint32_t, std::vector<uint8_t*>> found;
+    auto* catalogue = *(Catalogue**)(g_game + RVA_MODEL_CATALOGUE);
+    auto* base = *(uint8_t**)(g_game + RVA_CATALOGUE_BASE);
+    if (!catalogue || !base || !catalogue->offsets) return found;
+    for (uint32_t i = 0; i < catalogue->count; i++) {
+        if (!catalogue->offsets[i]) continue;
+        uint8_t* model = base + catalogue->offsets[i];
+        auto& kits = *(List<uint8_t*>*)(model + 0x48);
+        for (uint32_t j = 0; kits.items && j < kits.count; j++) {
+            if (kits.items[j]) AddGroups(*(List<CatalogueEntry*>*)(kits.items[j] + 0x28), *(uint8_t**)(kits.items[j] + 0x10), &found, suspensionKits);
+        }
+        AddGroups(*(List<CatalogueEntry*>*)(model + 0x58), nullptr, &found, suspensionKits);
+    }
+    return found;
+}
+
+// Groups and kits name the slots their parts go in, both in the same place.
+void ExtendSlots(uint8_t* definition) {
+    auto& slots = *(List<uint32_t>*)(definition + 0x10);
+    std::vector<uint32_t> all(slots.items, slots.items + slots.count);
+    for (uint32_t slot : {BRAKE_SLOT, WEIGHT_SLOT, GRIP_SLOT, STIFFNESS_SLOT, TANK_SLOT}) {
+        if (std::find(all.begin(), all.end(), slot) == all.end()) all.push_back(slot);
+    }
+    if (all.size() == slots.count) return;
+    slots.items = CopyArray(all.data(), all.size());
+    slots.count = slots.capacity = (uint32_t)all.size();
+}
+
+// Lists the brake, weight, grip, stiffness and tank parts for every car with a height setting.
+void ExtendGroup(uint8_t* definition) {
+    auto& parts = *(List<uint32_t>*)(definition + 0x20);
+    std::vector<uint32_t> all(parts.items, parts.items + parts.count);
+    for (const Page& page : PAGES) {
+        if (page.slot != BRAKE_SLOT && page.slot != WEIGHT_SLOT && page.slot != GRIP_SLOT &&
+            page.slot != STIFFNESS_SLOT && page.slot != TANK_SLOT) continue;
+        for (int good = page.first; good <= page.last; good++) {
+            if (std::find(all.begin(), all.end(), GOODS[good].part) == all.end()) all.push_back(GOODS[good].part);
+        }
+    }
+    if (all.size() == parts.count) return;
+    auto* items = new uint32_t[all.size()]; // the old list is never freed, the game may be reading it
+    std::copy(all.begin(), all.end(), items);
+    parts.items = items;
+    parts.count = parts.capacity = (uint32_t)all.size();
+}
+
+// ---- Part records: what a part changes on the car ----
+
+struct Change {
+    uint32_t field;
+    uint32_t mode; // 0 sets, 1 adds, 2 adds a share
+    float value;
+    uint32_t unknownC[17];
+};
+static_assert(sizeof(Change) == 0x50);
+struct Record {
+    void* methods;
+    uint32_t id;
+    uint32_t unknownC;
+    List<uint8_t*> components;
+    uint8_t index[0x20]; // component type to its place in the list
+};
+static_assert(offsetof(Record, components) == 0x10 && offsetof(Record, index) == 0x20 && sizeof(Record) == 0x40);
+
+constexpr uint32_t RECORD_OF_SUSPENSION = 0xC4A4D902;
+constexpr uint32_t RECORD_OF_NITROUS = 0x587B20F4;
+constexpr uint32_t NITROUS_FIELDS = 0x88D3A1A3;
+constexpr uint32_t FIELD_SPRINGS = 0x8594ABE3, FIELD_DAMPERS = 0x4A8380AE, FIELD_TANK = 0x72360CA7;
+constexpr uint32_t PART_EFFECT_SIZE = 0x18;
+
+Record* FindRecord(uint32_t id) {
+    auto* records = *(Record***)(g_game + RVA_RECORDS);
+    uint32_t buckets = *(uint32_t*)(g_game + RVA_RECORDS + 0x10);
+    auto* map = *(uint8_t**)(g_game + RVA_RECORDS + 0x18);
+    if (!records || !map) return nullptr;
+    for (uint32_t i = 0; i < buckets; i++) {
+        const uint8_t* bucket = map + i * 0x90;
+        for (int j = 0; j < 16; j++) {
+            auto* pair = (const uint32_t*)(bucket + 0x10 + j * 8);
+            if (bucket[j] < 0x80 && pair[0] == id) return records[pair[1]];
+        }
+    }
+    return nullptr;
+}
+
+// The id of the record a part uses, 0 when it isn't the one we know.
+uint32_t RecordOfPart(const CatalogueEntry* entry) {
+    uint32_t count = *(const uint32_t*)((const uint8_t*)entry + 0x28);
+    auto* items = *(CatalogueEntry* const* const*)((const uint8_t*)entry + 0x30);
+    if (count != 1 || !items || !items[0] || !items[0]->definition) return 0;
+    return *(const uint32_t*)(items[0]->definition + 0x10);
+}
+
+// Gives an empty record one component, a copy of the other record's with our changes in it.
+bool FillRecord(Record* record, const Record* from, size_t entrySize, uint32_t key, const std::vector<Change>& changes) {
+    if (record->components.count) return true; // filled before
+    if (from->components.count != 1 || !from->components.items || !from->components.items[0]) return false;
+    auto* component = new uint8_t[0x18];
+    memcpy(component, from->components.items[0], 0x18);
+    auto& entries = *(List<uint8_t>*)(component + 8);
+    if (entries.count != 1 || !entries.items || *(uint32_t*)entries.items != key) return false;
+    auto* entry = new uint8_t[entrySize];
+    memcpy(entry, entries.items, entrySize);
+    entries.items = entry;
+    auto& list = *(List<Change>*)(entry + entrySize - 0x10);
+    list.items = CopyArray(changes.data(), changes.size());
+    list.count = list.capacity = (uint32_t)changes.size();
+    memcpy(record->index, from->index, sizeof(record->index));
+    record->components.items = new uint8_t* {component};
+    record->components.capacity = 1;
+    record->components.count = 1;
+    return true;
+}
+
+bool FillRecords() {
+    const Record* suspension = FindRecord(RECORD_OF_SUSPENSION);
+    const Record* nitrous = FindRecord(RECORD_OF_NITROUS);
+    if (!suspension || !nitrous) return false;
+    bool good = true;
+    for (const Effect& effect : EFFECTS) {
+        if (effect.action != STIFFNESS && effect.action != TANK) continue;
+        const CatalogueEntry* entry = FindEntry(RVA_PART_CATALOGUE, GOODS[effect.good].part);
+        uint32_t id = entry ? RecordOfPart(entry) : 0;
+        Record* record = id ? FindRecord(id) : nullptr;
+        if (!record) return false;
+        // The game's own lowered springs come with twice the change on the dampers.
+        if (effect.action == STIFFNESS) good &= FillRecord(record, suspension, 0x18, 8, {{FIELD_SPRINGS, 2, effect.value}, {FIELD_DAMPERS, 2, effect.value * 2}});
+        else good &= FillRecord(record, nitrous, 0x28, NITROUS_FIELDS, {{FIELD_TANK, 1, effect.value}});
+    }
+    return good;
+}
+
+bool OpenParts() {
+    static bool done = false;
+    if (done) return true;
+    for (const Good& good : GOODS) {
+        CatalogueEntry* entry = FindEntry(RVA_PART_CATALOGUE, good.part);
+        if (!entry) return false;
+        OpenPart((PartDefinition*)entry->definition);
+    }
+    std::vector<uint8_t*> suspensionKits;
+    auto groups = FindGroups(&suspensionKits);
+    if (groups.size() != std::size(KIT_GROUPS)) return false;
+    static bool filled = FillRecords();
+    if (!filled) LogLine("a", "The part records aren't the ones we know: stiffness and the NOS tank won't do anything.");
+    for (uint8_t* definition : groups[SUSPENSION_KIT_GROUP]) {
+        ExtendGroup(definition);
+        ExtendSlots(definition);
+    }
+    for (uint8_t* definition : suspensionKits) ExtendSlots(definition);
+    for (auto& [id, definitions] : groups) {
+        for (uint8_t* definition : definitions) *(uint64_t*)(definition + 0x40) |= WORKSHOP_BIT;
+    }
+    LogLine("a", "Armour, tyres, glass and tuning are open to workshops.");
+    return done = true;
+}
+
+// ---- Shop items ----
+
+struct OwnItem {
+    uint32_t item, part;
+    uint32_t originalItem, originalPart;
+    uint32_t label;
+    int price;
+    bool goods;
+};
+
+std::vector<OwnItem> OwnItems() {
+    std::vector<OwnItem> all;
+    for (int good = 0; good < GOOD_COUNT; good++) all.push_back({GOODS[good].item, GOODS[good].part, DRIVE_ITEM, DRIVE_PART, GoodLabel(good), g_price[good], true});
+    for (const Page& page : PAGES) all.push_back({page.stock, 0, STOCK_TRANSMISSION, 0, page.stock, 0, false});
+    return all;
+}
+
+TableRows* RowsOf(const ShopTable& table) {
+    auto* database = *(uint8_t**)(g_game + table.database);
+    auto* rows = database ? (TableRows*)(database + table.offset) : nullptr;
+    return rows && rows->data ? rows : nullptr;
+}
+
+uint32_t* FindIn(const TableRows& rows, size_t rowSize, uint32_t id) {
+    size_t length = rowSize / sizeof(uint32_t);
+    size_t low = 0, high = rows.count;
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        uint32_t* row = rows.data + middle * length;
+        if (*row == id) return row;
+        if (*row < id) low = middle + 1;
+        else high = middle;
+    }
+    return nullptr;
+}
+
+template <typename Row>
+Row* FindRow(int table, uint32_t id) {
+    TableRows* rows = RowsOf(SHOP_TABLES[table]);
+    return rows ? (Row*)FindIn(*rows, SHOP_TABLES[table].rowSize, id) : nullptr;
+}
+
+// Gives each of our items that isn't there yet a copy of the row its original has. Returns the items that got one.
+std::vector<uint32_t> AddRows(TableRows* rows, size_t rowSize, bool names) {
+    std::vector<uint32_t> items;
+    if (!rows->data) return items;
+    size_t length = rowSize / sizeof(uint32_t);
+    std::map<uint32_t, std::vector<uint32_t>> added;
+    for (const OwnItem& own : OwnItems()) {
+        if (FindIn(*rows, rowSize, own.item)) continue;
+        uint32_t from = names && own.goods ? ENGINE_ITEM : own.originalItem;
+        const uint32_t* original = FindIn(*rows, rowSize, from);
+        if (!original) continue;
+        std::vector<uint32_t> row(original, original + length);
+        std::replace(row.begin(), row.end(), from, own.item);
+        if (own.originalPart) std::replace(row.begin(), row.end(), own.originalPart, own.part);
+        added[row[0]] = row;
+        items.push_back(own.item);
+    }
+    if (added.empty()) return items;
+    size_t count = rows->count + added.size();
+    if (count > 0xFFFF) {
+        LogLine("a", "A shop table is full (%u rows).", (unsigned)rows->count);
+        return {};
+    }
+    auto* data = new uint32_t[count * length];
+    uint32_t* end = data;
+    auto next = added.begin();
+    for (size_t i = 0; i <= rows->count; i++) {
+        const uint32_t* row = rows->data + i * length;
+        for (; next != added.end() && (i == rows->count || next->first < *row); next++) end = std::copy(next->second.begin(), next->second.end(), end);
+        if (i < rows->count) end = std::copy(row, row + length, end);
+    }
+    // The old rows are never freed. The game may still be reading them.
+    rows->data = data;
+    rows->count = rows->capacity = (uint16_t)count;
+    return items;
+}
+
+bool Has(const std::vector<uint32_t>& items, uint32_t item) { return std::find(items.begin(), items.end(), item) != items.end(); }
+
+bool ItemsMissing() {
+    for (int i = 0; i < TABLE_COUNT; i++) {
+        const TableRows* rows = RowsOf(SHOP_TABLES[i]);
+        if (rows && (!FindIn(*rows, SHOP_TABLES[i].rowSize, GOODS[ARMOUR_1].item) || !FindIn(*rows, SHOP_TABLES[i].rowSize, GOODS[GOOD_COUNT - 1].item))) return true;
+    }
+    return false;
+}
+
+// Another mod can rebuild a table after we filled it, so this runs again later and only adds what is missing.
+void AddItems(const char* when) {
+    static std::mutex mutex;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!ItemsMissing()) return;
+    std::vector<uint32_t> added[TABLE_COUNT];
+    for (int i = 0; i < TABLE_COUNT; i++) {
+        if (TableRows* rows = RowsOf(SHOP_TABLES[i])) added[i] = AddRows(rows, SHOP_TABLES[i].rowSize, i == NAMES);
+    }
+    size_t stocked = 0;
+    if (auto* database = *(StockDatabase**)(g_game + RVA_STOCK_DATABASE)) {
+        for (uint16_t i = 0; i < database->count; i++) stocked += AddRows(&database->stocks[i].items, STOCK_ROW_SIZE, false).size();
+    }
+    auto* turbo = FindRow<ItemKind>(KINDS, TURBO_ITEM);
+    for (const OwnItem& own : OwnItems()) {
+        if (auto* kind = Has(added[KINDS], own.item) && own.goods && turbo ? FindRow<ItemKind>(KINDS, own.item) : nullptr) {
+            kind->category = turbo->category;
+            kind->categoryId = turbo->categoryId;
+        }
+        if (auto* item = Has(added[NAMES], own.item) ? FindRow<ShopItem>(NAMES, own.item) : nullptr) {
+            item->texts = CopyArray(item->texts, item->textCount);
+            for (uint16_t i = 0; i < item->textCount; i++) {
+                ItemText& text = item->texts[i];
+                if (!text.count) continue;
+                text.labels = CopyArray(text.labels, text.count);
+                text.labels[0] = own.label;
+            }
+        }
+        if (auto* bundle = Has(added[BUNDLES], own.item) ? FindRow<ItemBundle>(BUNDLES, own.item) : nullptr) {
+            bundle->contents = CopyArray(bundle->contents, bundle->contentCount);
+            for (uint16_t i = 0; i < bundle->contentCount; i++) {
+                if (bundle->contents[i].item == own.originalItem) bundle->contents[i].item = own.item;
+            }
+        }
+        if (auto* item = FindRow<ItemCosts>(COSTS, own.item)) {
+            bool fresh = Has(added[COSTS], own.item);
+            if (fresh) item->costs = CopyArray(item->costs, item->costCount);
+            for (uint16_t i = 0; i < item->costCount; i++) {
+                Cost& cost = item->costs[i];
+                if (!cost.priceCount) continue;
+                if (fresh) cost.prices = CopyArray(cost.prices, cost.priceCount);
+                if (cost.prices[0].currency == DOLLARS) cost.prices[0].amount = own.price;
+            }
+        }
+    }
+    LogLine("a", "%s: items added to the shop tables: %d, %d, %d, %d, %d, stock %d.", when, (int)added[0].size(), (int)added[1].size(),
+            (int)added[2].size(), (int)added[3].size(), (int)added[4].size(), (int)stocked);
+}
+
+// ---- Workshop pages ----
+
+bool HasPage(const ShopPage* parent, uint32_t id) {
+    for (uint16_t i = 0; i < parent->pageCount; i++) {
+        if (parent->pages[i] && parent->pages[i]->id == id) return true;
+    }
+    return false;
+}
+
+void AddPages(ShopPage* performance, const ShopPage* engines) {
+    std::vector<ShopPage*> pages(performance->pages, performance->pages + performance->pageCount);
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        const Page& own = PAGES[i];
+        if (!g_pagePartCount[i] || HasPage(performance, own.id)) continue;
+        auto* parts = new ShopPage{};
+        parts->id = own.group;
+        parts->type = PAGE_OF_PARTS;
+        parts->text = own.slot;
+        // Copied from Full Engine to keep its kind, flags and the entry of the stock part.
+        auto* page = new ShopPage(*engines);
+        page->id = own.id;
+        page->text = own.text;
+        page->pages = new ShopPage* {parts};
+        page->pageCount = page->pageCapacity = 1;
+        page->items = CopyArray(engines->items, engines->itemCount);
+        page->itemCapacity = page->itemCount;
+        if (page->itemCount) page->items[0].item = own.stock;
+        pages.push_back(page);
+    }
+    if (pages.size() == performance->pageCount) return;
+    performance->pages = CopyArray(pages.data(), pages.size());
+    performance->pageCount = performance->pageCapacity = (uint16_t)pages.size();
+}
+
+int VisitPages(ShopPage* parent, int depth, bool add) {
+    if (!parent || !parent->pages) return 0;
+    for (uint16_t i = 0; i < parent->pageCount; i++) {
+        const ShopPage* page = parent->pages[i];
+        if (!page || page->id != FULL_ENGINE_PAGE || page->pageCount != 1 || !page->items) continue;
+        if (add) {
+            AddPages(parent, page);
+        } else {
+            std::vector<ShopPage*> left;
+            for (uint16_t j = 0; j < parent->pageCount; j++) {
+                bool ours = false;
+                for (const Page& own : PAGES) ours |= parent->pages[j]->id == own.id;
+                if (!ours) left.push_back(parent->pages[j]);
+            }
+            std::copy(left.begin(), left.end(), parent->pages);
+            parent->pageCount = (uint16_t)left.size();
+        }
+        return 1;
+    }
+    int found = 0;
+    for (uint16_t i = 0; depth && i < parent->pageCount; i++) found += VisitPages(parent->pages[i], depth - 1, add);
+    return found;
+}
+
+int UpdatePages(bool add) {
+    auto* shops = *(ShopPages**)(g_game + RVA_SHOP_PAGES);
+    if (!shops || !shops->layouts) return 0;
+    int found = 0;
+    for (uint16_t i = 0; i < shops->count; i++) {
+        for (uint16_t j = 0; j < shops->layouts[i].pageCount; j++) found += VisitPages(shops->layouts[i].pages[j], 2, add);
+    }
+    return found;
+}
+
+// ---- Brakes, grip and weight of the car the player drives ----
+
+struct Setting {
+    Action action;
+    uint32_t field;
+    bool absolute; // the value itself, not a share of the car's own
+    const char* name;
+};
+constexpr Setting SETTINGS[] = {
+    {BRAKE_FORCE, VH_HANDLING_BRAKE_FORCE, false, "brakes"}, {BRAKE_BIAS, VH_HANDLING_BRAKE_BIAS, true, "front share"},
+    {MASS, VH_HANDLING_MASS, false, "mass"}, {GRIP, VH_HANDLING_GRIP, false, "grip"},
+};
+constexpr int SETTING_COUNT = sizeof(SETTINGS) / sizeof(SETTINGS[0]);
+struct Tuned {
+    float own[SETTING_COUNT];  // the car's value without us
+    float ours[SETTING_COUNT]; // the last one we set, 0 when none
+};
+std::map<std::pair<uint64_t, uint64_t>, Tuned> g_tuned;
+
+bool Near(float a, float b) { return std::abs(a - b) <= 0.0005f * std::max(1.0f, std::abs(b)); }
+
+const Effect* g_wanted[SETTING_COUNT];
+int g_putBack = 0; // how often the game took a value back
+
+// Which of our parts the car has. Slow, so once a second and for a new car.
+bool ReadParts(Vehicle car) {
+    uint32_t parts[512];
+    int count = getVehicleParts(car, parts, (int)std::size(parts));
+    if (count < 0) return false;
+    count = std::min(count, (int)std::size(parts));
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        g_wanted[i] = nullptr;
+        for (const Effect& effect : EFFECTS) {
+            if (effect.action == SETTINGS[i].action && std::find(parts, parts + count, GOODS[effect.good].part) != parts + count) g_wanted[i] = &effect;
+        }
+    }
+    return true;
+}
+
+// Runs every frame: the game keeps putting the car's own brakes and grip back while it drives.
+void HoldCar(Vehicle car) {
+    if (g_tuned.size() > 200 && !g_tuned.count({car.a, car.b})) g_tuned.clear();
+    Tuned& tuned = g_tuned[{car.a, car.b}];
+    std::string changes;
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        const Setting& setting = SETTINGS[i];
+        const Effect* wanted = g_wanted[i];
+        float now = 0;
+        if ((!wanted && !tuned.ours[i]) || !vehicleHandlingGet(car, setting.field, &now)) continue;
+        // Anything but what we set is the car's own: a new car under an old number, or the game's value back.
+        if (!tuned.ours[i] || !Near(now, tuned.ours[i])) tuned.own[i] = now;
+        float target = !wanted ? tuned.own[i] : setting.absolute ? wanted->value : tuned.own[i] * wanted->value;
+        if (!Near(now, target)) {
+            if (!vehicleHandlingSet(car, setting.field, target)) continue;
+            if (tuned.ours[i] && Near(target, tuned.ours[i])) {
+                g_putBack++;
+            } else {
+                char text[80];
+                snprintf(text, sizeof(text), " %s %.4g -> %.4g", setting.name, now, target);
+                changes += text;
+            }
+        }
+        tuned.ours[i] = wanted ? target : 0;
+    }
+    static int lines = 0;
+    if (!changes.empty() && lines++ < 200) LogLine("a", "Car tuned:%s", changes.c_str());
+}
+
+// Writes how far the car went from 50 km/h to a stop, so the parts can be compared.
+void MeasureBraking(Vehicle car) {
+    constexpr float START = 50 / 3.6f;
+    static Vehicle last;
+    static float speedBefore = 0, distance = 0;
+    static ULONGLONG timeBefore = 0;
+    static bool running = false;
+    static int lines = 0;
+    ULONGLONG time = GetTickCount64();
+    float speed = car.valid() ? ENTITY::GET_ENTITY_SPEED(car) : 0;
+    if (car != last || !car.valid()) running = false;
+    else if (speedBefore >= START && speed < START) running = true, distance = 0;
+    else if (running) {
+        distance += (speed + speedBefore) / 2 * (time - timeBefore) / 1000.0f;
+        if (speed > speedBefore + 0.3f || distance > 120) running = false;
+        else if (speed < 0.5f) {
+            running = false;
+            if (lines++ < 200) {
+                float brakes = 0, share = 0, mass = 0, grip = 0;
+                vehicleHandlingGet(car, VH_HANDLING_BRAKE_FORCE, &brakes);
+                vehicleHandlingGet(car, VH_HANDLING_BRAKE_BIAS, &share);
+                vehicleHandlingGet(car, VH_HANDLING_MASS, &mass);
+                vehicleHandlingGet(car, VH_HANDLING_GRIP, &grip);
+                LogLine("a", "Braking from 50 km/h: %.1f m (brakes %.3g, front share %.3g, mass %.4g, grip %.3g; put back %d times so far)", distance, brakes, share, mass, grip, g_putBack);
+            }
+        }
+    }
+    last = car;
+    speedBefore = speed;
+    timeBefore = time;
+}
+
+Vehicle DrivenCar() {
+    Entity player = PLAYER::PLAYER_PED_ID();
+    if (!player.valid()) return {};
+    Vehicle car = PED::GET_VEHICLE_PED_IS_USING(player, FALSE);
+    return car.valid() && VEHICLE::GET_PED_IN_VEHICLE_SEAT(car, -1) == player ? car : Vehicle{};
+}
+
+// ---- One guarded entry for everything that touches the game's data ----
+
+enum Work { ITEMS_LOADING, ITEMS_IN_GAME, PARTS, PAGES_ADD, PAGES_REMOVE };
+
+int DoWork(Work work) {
+    switch (work) {
+    case ITEMS_LOADING: AddItems("Loading"); return 1;
+    case ITEMS_IN_GAME: AddItems("In game"); return 1;
+    case PARTS: return OpenParts();
+    case PAGES_ADD: return UpdatePages(true);
+    default: return UpdatePages(false);
+    }
+}
+
+int Guarded(Work work) {
+    if (g_failed) return 0;
+    __try {
+        return DoWork(work);
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        g_failed = true;
+        LogLine("a", "Unexpected data in step %d. The mod stops here.", (int)work);
+        return 0;
+    }
+}
+
+// ---- Hooks ----
+
+void* AddPartHook(PartDefinition* definition) {
+    OpenPart(definition);
+    return g_origAddPart(definition);
+}
+
+// The game unlocks its shop items once, while loading. Anything added later is never sold.
+uintptr_t UnlockItemsHook(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d) {
+    Guarded(ITEMS_LOADING);
+    Guarded(PARTS);
+    return g_origUnlockItems(a, b, c, d);
+}
+
+void* PartsInGroupHook(PartGroup* out, uint32_t group) {
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        if (PAGES[i].group != group) continue;
+        *out = {g_pageParts[i], g_pagePartCount[i], sizeof(uint32_t)};
+        return out;
+    }
+    return g_origPartsInGroup(out, group);
+}
+
+bool IsJump(const uint8_t* code) { return code[0] == 0xE9 || (code[0] == 0xFF && code[1] == 0x25); }
+
+uint8_t* FollowJumps(uint8_t* code) {
+    for (int i = 0; i < 6 && IsJump(code); i++) {
+        if (code[0] == 0xE9) code += 5 + *(int32_t*)(code + 1);
+        else code = *(uint8_t**)(code + 6 + *(int32_t*)(code + 2));
+    }
+    return code;
+}
+
+template <typename T>
+bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detour, T* original) {
+    uint8_t* target = g_game + rva;
+    if (memcmp(target, expected, sizeof(expected)) != 0 && !IsJump(target)) {
+        LogLine("a", "The %s function isn't the one we know.", name);
+        return false;
+    }
+    int id = hookInstall(g_module, target, (void*)detour, (void**)original, nullptr, 0);
+    if (id <= 0) {
+        // ViceHook allows one plugin per function. The engine mod is there first, so go in front of its function.
+        uint8_t* next = FollowJumps(target);
+        if (next != target) id = hookInstall(g_module, next, (void*)detour, (void**)original, nullptr, 0);
+        if (id > 0) LogLine("a", "The %s function is shared with another mod.", name);
+    }
+    if (id <= 0) {
+        LogLine("a", "Couldn't hook the %s function.", name);
+        return false;
+    }
+    g_hookIds.push_back(id);
+    return true;
+}
+
+void RemoveHooks() {
+    for (int id : g_hookIds) hookRemove(id);
+    g_hookIds.clear();
+}
+
+void RestoreAll() {
+    Guarded(PAGES_REMOVE);
+    RemoveHooks();
+}
+
+// ---- Setup ----
+
+void LoadSettings() {
+    std::string ini = PathNextToPlugin(".ini");
+    if (GetFileAttributesA(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        FILE* f = nullptr;
+        if (fopen_s(&f, ini.c_str(), "w") == 0 && f) {
+            fputs("; Maze Speedworks. Restart the game after a change.\n; [Shop]: 1 is for sale, 0 is hidden. [Prices]: in dollars.\n[Shop]\n", f);
+            for (const Good& good : GOODS) fprintf(f, "%s=1\n", good.key);
+            fputs("\n[Prices]\n", f);
+            for (const Good& good : GOODS) fprintf(f, "%s=%d\n", good.key, good.price);
+            fclose(f);
+        }
+    }
+    // A file from an older version gets the goods it doesn't have yet.
+    for (const Good& good : GOODS) {
+        char text[16];
+        if (!GetPrivateProfileStringA("Shop", good.key, "", text, sizeof(text), ini.c_str())) WritePrivateProfileStringA("Shop", good.key, "1", ini.c_str());
+        if (!GetPrivateProfileStringA("Prices", good.key, "", text, sizeof(text), ini.c_str())) WritePrivateProfileStringA("Prices", good.key, std::to_string(good.price).c_str(), ini.c_str());
+    }
+    for (int good = 0; good < GOOD_COUNT; good++) {
+        g_sold[good] = GetPrivateProfileIntA("Shop", GOODS[good].key, 1, ini.c_str()) != 0;
+        g_price[good] = std::clamp((int)GetPrivateProfileIntA("Prices", GOODS[good].key, GOODS[good].price, ini.c_str()), 0, 10000000);
+    }
+    for (int i = 0; i < PAGE_COUNT; i++) {
+        g_pagePartCount[i] = 0;
+        for (int good = PAGES[i].first; good <= PAGES[i].last; good++) {
+            if (g_sold[good]) g_pageParts[i][g_pagePartCount[i]++] = GOODS[good].part;
+        }
+    }
+}
+
+// Called from ViceHookOnLoad, so after the engine mod, which ViceHook loads earlier.
+void Start() {
+    LogLine("w", "Maze Speedworks " MOD_VERSION);
+    g_game = (uint8_t*)getGameImage(&g_gameSize);
+    if (!g_game || getGameVersion() != GAME_BUILD) {
+        LogLine("a", "This game build isn't supported. The mod is off.");
+        return;
+    }
+    LoadSettings();
+    g_ready = Hook("part catalogue", RVA_ADD_PART, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53}, AddPartHook, &g_origAddPart) &&
+              Hook("item unlocks", RVA_UNLOCK_ITEMS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, UnlockItemsHook, &g_origUnlockItems) &&
+              Hook("part groups", RVA_PARTS_IN_GROUP, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x4C}, PartsInGroupHook, &g_origPartsInGroup);
+    if (!g_ready) RemoveHooks();
+    LogLine("a", g_ready ? "Ready." : "The mod is off.");
+}
+
+void EnsureStarted() { std::call_once(g_startOnce, Start); }
+
+void ScriptMain() {
+    EnsureStarted();
+    if (!g_ready) return;
+    for (int good = 0; good < GOOD_COUNT; good++) textLabelSet(GoodLabel(good), GOODS[good].title);
+    for (const Page& page : PAGES) {
+        textLabelSet(page.id, page.title);
+        textLabelSet(page.text, page.about);
+        textLabelSet(page.stock, page.stockTitle);
+    }
+    int menus = -1;
+    Vehicle last;
+    ULONGLONG nextParts = 0, nextPages = 0, nextMeasure = 0;
+    while (!g_failed) {
+        ULONGLONG time = GetTickCount64();
+        Vehicle car = DrivenCar();
+        if (time >= nextMeasure) {
+            MeasureBraking(car);
+            nextMeasure = time + 50;
+        }
+        if (car.valid()) {
+            if (car != last || time >= nextParts) {
+                nextParts = time + 1000;
+                last = ReadParts(car) ? car : Vehicle{};
+            }
+            if (car == last) HoldCar(car);
+        } else {
+            last = {};
+        }
+        scriptWait(car.valid() ? 0 : 50);
+        if (time < nextPages) continue;
+        nextPages = time + 5000;
+        // The pages come last, so nothing is offered before it can be fitted.
+        if (Guarded(PARTS)) {
+            Guarded(ITEMS_IN_GAME);
+            int found = Guarded(PAGES_ADD);
+            if (found != menus) LogLine("a", "Workshop menus with the tuning pages: %d.", found);
+            menus = found;
+        }
+    }
+    while (true) scriptWait(60000);
+}
+
+} // namespace
+
+#ifndef ARMOUR_TEST
+extern "C" __declspec(dllexport) void ViceHookOnLoad() { EnsureStarted(); }
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
+        DisableThreadLibraryCalls(module);
+        scriptRegister(module, ScriptMain);
+        unloadHandlerRegister(module, RestoreAll);
+    } else if (reason == DLL_PROCESS_DETACH) {
+        scriptUnregister(module);
+        if (!exiting && g_ready) RemoveHooks();
+    }
+    return TRUE;
+}
+#endif

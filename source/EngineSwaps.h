@@ -60,6 +60,10 @@ constexpr uintptr_t RVA_FITTED_PARTS = 0x4E68150;
 constexpr uintptr_t RVA_MODEL_INDEX = 0x380F180;
 constexpr uintptr_t RVA_MODEL_TABLES = 0x5289D30;
 constexpr uintptr_t RVA_GAME_ALLOC = 0x4D9C140;
+constexpr uintptr_t RVA_NEW_PART = 0x2010FB0;
+constexpr uintptr_t RVA_PART_METHODS = 0x63E2310;
+constexpr uintptr_t RVA_PART_CATALOGUE_METHODS = 0x63E8350;
+constexpr size_t PART_SIZE = 0x78;
 constexpr uintptr_t RVA_GAME_FREE = 0x4D9C130;
 
 template <typename T>
@@ -548,6 +552,92 @@ uintptr_t CarSoundUpdateHook(CarSoundSlot* slot, uintptr_t b, uintptr_t c, uintp
 // ---- Workshop ----
 
 Part* FindPart(uint32_t id) { return (Part*)FindEntry(RVA_PART_CATALOGUE, id); }
+
+// ---- Our parts after a late start ----
+
+struct PartCatalogue {
+    void** methods;
+    uint8_t unknown8[8];
+    uint32_t capacity;
+    uint32_t count;
+    uint32_t* offsets; // from the catalogue base, sorted by id
+    bool keepsSorted;
+    bool unsorted;
+    uint8_t unknown22[2];
+    bool unfinished; // new parts still have to look up what they consist of
+};
+static_assert(offsetof(PartCatalogue, offsets) == 0x18 && offsetof(PartCatalogue, unfinished) == 0x24);
+
+struct LatePart {
+    const PartDefinition* original;
+    uint32_t part, item;
+};
+
+// The parts of ours the game doesn't have. False while the ones they're copied from aren't there yet.
+bool MissingParts(std::vector<LatePart>* missing) {
+    auto need = [&](uint32_t original, uint32_t part, uint32_t item) {
+        auto* from = (CatalogueEntry*)FindPart(original);
+        if (!from || !from->definition) return false;
+        if (!FindPart(part)) missing->push_back({(const PartDefinition*)from->definition, part, item});
+        return true;
+    };
+    for (int type = 0; type < DRIVE_TYPE_COUNT; type++) {
+        if (!need(GAME_DRIVE_PART, DrivePart(type), DriveItem(type))) return false;
+    }
+    for (int engine = 0; engine < ENGINE_COUNT; engine++) {
+        for (int stage = 0; stage < 4; stage++) {
+            if (!need(FAMILIES[ENGINES[engine].family].stages[stage], OwnPart(engine, stage), OwnItem(engine, stage))) return false;
+        }
+    }
+    return true;
+}
+
+// AddParts does this while the game loads its own parts. Later on other threads are looking parts up, so the longer list is
+// made on the side and swapped in when it's done. Returns how many parts were added, or -1 when it's too early.
+int AddLateParts() {
+    auto* catalogue = *(PartCatalogue**)(g_game + RVA_PART_CATALOGUE);
+    auto* base = *(uint8_t**)(g_game + RVA_CATALOGUE_BASE);
+    if (!catalogue || !base || !catalogue->count || !catalogue->offsets || catalogue->unsorted || catalogue->unfinished) return -1;
+    std::vector<LatePart> missing;
+    if (!MissingParts(&missing)) return -1;
+    if (missing.empty()) return 0;
+    const uint8_t newPart[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0x5A, 0x08};
+    auto** partMethods = (void**)(g_game + RVA_PART_METHODS);
+    if (!catalogue->keepsSorted || catalogue->methods != (void**)(g_game + RVA_PART_CATALOGUE_METHODS) || memcmp(g_game + RVA_NEW_PART, newPart, sizeof(newPart))) {
+        LogLine("a", "The game's part catalogue isn't the one we know, so the engines and drive types are left out.");
+        return 0;
+    }
+    auto alloc = GameFunction<void* (*)(size_t, size_t)>(RVA_GAME_ALLOC);
+    std::vector<uint32_t> offsets(catalogue->offsets, catalogue->offsets + catalogue->count);
+    for (const LatePart& late : missing) {
+        void* memory = alloc(16, PART_SIZE);
+        if (!memory) return 0;
+        uint64_t offset = (uint64_t)memory - (uint64_t)base;
+        if (offset == 0 || offset > UINT32_MAX) {
+            LogLine("a", "The game's memory isn't laid out as expected, so the engines and drive types are left out.");
+            return 0;
+        }
+        // Never freed, the game keeps using it even after the plugin is reloaded.
+        auto* own = new PartDefinition(*late.original);
+        own->id = late.part;
+        own->item = late.item;
+        auto* part = GameFunction<Part* (*)(void*, PartDefinition*)>(RVA_NEW_PART)(memory, own);
+        // What the game does with new parts after loading.
+        if (*(void***)part == partMethods) ((void (*)(Part*, int))partMethods[4])(part, 0);
+        part->isNew = false;
+        offsets.push_back((uint32_t)offset);
+    }
+    std::sort(offsets.begin(), offsets.end(), [&](uint32_t a, uint32_t b) { return ((Part*)(base + a))->id < ((Part*)(base + b))->id; });
+    const uint32_t count = (uint32_t)offsets.size(), capacity = count + 64;
+    auto* items = (uint32_t*)alloc(16, capacity * sizeof(uint32_t));
+    if (!items) return 0;
+    std::copy(offsets.begin(), offsets.end(), items);
+    // The game reads the count first and then the list. The old list stays, another thread may be reading it.
+    InterlockedExchangePointer((void**)&catalogue->offsets, items);
+    InterlockedExchange((volatile LONG*)&catalogue->capacity, (LONG)capacity);
+    InterlockedExchange((volatile LONG*)&catalogue->count, (LONG)count);
+    return (int)missing.size();
+}
 
 uint32_t PartId(uint32_t id) { return id; }
 uint32_t PartId(const Part* part) { return part->id; }

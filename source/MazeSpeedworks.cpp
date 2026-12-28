@@ -37,7 +37,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.6"
+#define MOD_VERSION "1.3.7"
 
 namespace {
 
@@ -559,6 +559,8 @@ uint32_t g_pagePartCount[PAGE_COUNT];
 std::vector<int> g_hookIds;
 std::mutex g_startLock;
 bool g_started = false; // no more tries
+bool g_quietTry = false; // the first try may fail, the next ones say why
+std::atomic<bool> g_stopTrying{false};
 AddPartFn g_origAddPart = nullptr;
 UnlockItemsFn g_origUnlockItems = nullptr;
 PartsInGroupFn g_origPartsInGroup = nullptr;
@@ -1814,6 +1816,15 @@ int DoWork(Work work) {
     }
 }
 
+int LateParts() {
+    __try {
+        return swaps::AddLateParts();
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        LogLine("a", "Unexpected data in the part catalogue, so the engines and drive types are left out.");
+        return 0;
+    }
+}
+
 int Guarded(Work work) {
     if (g_failed) return 0;
     __try {
@@ -1878,7 +1889,7 @@ template <typename T>
 bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detour, T* original) {
     uint8_t* target = g_game + rva;
     if (memcmp(target, expected, sizeof(expected)) != 0 && !IsJump(target)) {
-        LogLine("a", "The %s function isn't the one we know.", name);
+        if (!g_quietTry) LogLine("a", "The %s function isn't the one we know.", name);
         return false;
     }
     int id = hookInstall(g_module, target, (void*)detour, (void**)original, nullptr, 0);
@@ -1895,7 +1906,7 @@ bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detou
         if (id > 0) LogLine("a", "The %s function is shared with another mod.", name);
     }
     if (id <= 0) {
-        LogLine("a", "Couldn't hook the %s function.", name);
+        if (!g_quietTry) LogLine("a", "Couldn't hook the %s function.", name);
         return false;
     }
     g_hookIds.push_back(id);
@@ -1908,6 +1919,7 @@ void RemoveHooks() {
 }
 
 void RestoreAll() {
+    g_stopTrying = true;
     g_updateStop = true;
     Guarded(PAGES_REMOVE);
     if (swaps::g_on) Guarded(NAMES_BACK);
@@ -1988,7 +2000,7 @@ bool HookSwaps() {
         Hook("parts list", swaps::RVA_PARTS_IN_SLOT, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, swaps::PartsInSlotHook, &swaps::g_origPartsInSlot) &&
         Hook("shop parts list", swaps::RVA_PARTS_IN_SLOT_BY_SHOP, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83}, swaps::PartsInSlotByShopHook, &swaps::g_origPartsInSlotByShop)) return true;
     for (; g_hookIds.size() > before; g_hookIds.pop_back()) hookRemove(g_hookIds.back());
-    LogLine("a", "Engine Swap and Drive Type are off. The rest of the mod works without them.");
+    if (!g_quietTry) LogLine("a", "Engine Swap and Drive Type are off. The rest of the mod works without them.");
     return false;
 }
 
@@ -2004,10 +2016,17 @@ bool Start() {
     }
     LoadSettings();
 #ifdef LATE_TEST
-    g_lateStart = GetPrivateProfileIntA("Test", "LateStart", 0, PathNextToPlugin(".ini").c_str()) != 0;
+    int test = GetPrivateProfileIntA("Test", "LateStart", 0, PathNextToPlugin(".ini").c_str());
+    if (test == 2 && g_quietTry) {
+        LogLine("a", "TEST: the first try is refused, as with VISE's own ViceHook.");
+        return false;
+    }
+    g_lateStart = test == 1;
     if (g_lateStart) LogLine("a", "TEST: acting as if the game had loaded before the mod.");
 #endif
     swaps::g_on = HookSwaps();
+    // Refused now doesn't mean refused later.
+    if (!swaps::g_on && g_quietTry && !swaps::OriginalInstalled()) return false;
     g_ready = Hook("part catalogue", RVA_ADD_PART, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53}, AddPartHook, &g_origAddPart) &&
               Hook("item unlocks", RVA_UNLOCK_ITEMS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, UnlockItemsHook, &g_origUnlockItems) &&
               Hook("part groups", RVA_PARTS_IN_GROUP, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x4C}, PartsInGroupHook, &g_origPartsInGroup);
@@ -2030,9 +2049,9 @@ bool Start() {
     return g_ready;
 }
 
-// ViceHook calls the first try while the game loads, the script makes the others.
-bool TryStart() {
+bool TryStart(bool quiet = false) {
     std::lock_guard<std::mutex> lock(g_startLock);
+    g_quietTry = quiet;
     static int tries = 0;
     if (g_started) return true;
     if (!tries++) {
@@ -2041,8 +2060,29 @@ bool TryStart() {
         LogLine("a", "ViceHook %d.%d.%d%s.", hook >> 16, hook >> 8 & 255, hook & 255, GetModuleHandleA("vise_core.dll") ? ", VISE is there too" : "");
     }
     g_started = Start();
-    if (!g_started && tries == 1) LogLine("a", "Not ready yet (game image %s, build %u). Trying again when the game runs.", g_game ? "found" : "missing", getGameVersion());
+    if (!g_started && tries == 1) LogLine("a", "Not ready yet (game image %s, build %u). Trying again.", g_game ? "found" : "missing", getGameVersion());
     return g_started;
+}
+
+// VISE only refuses hooks on the thread that is in ViceHookOnLoad. The game loads its parts and shop items soon after, long
+// before the first script runs, so the next tries come from a thread of our own.
+DWORD WINAPI KeepTrying(void* module) {
+    for (int i = 0, refused = 0; i < 3000 && refused < 5 && !g_stopTrying && !TryStart(refused < 4); i++) {
+        bool found = g_game && getGameVersion();
+        refused += found;
+        Sleep(found ? 100 : 10);
+    }
+    FreeLibraryAndExitThread((HMODULE)module, 0);
+}
+
+// ViceHook calls this while the game loads.
+void FirstTry() {
+    if (TryStart(true)) return;
+    HMODULE self = nullptr; // keeps the plugin loaded until the thread is done
+    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (const char*)&KeepTrying, &self)) return;
+    HANDLE thread = CreateThread(nullptr, 0, KeepTrying, self, 0, nullptr);
+    if (thread) CloseHandle(thread);
+    else FreeLibrary(self);
 }
 
 void ScriptMain() {
@@ -2068,9 +2108,9 @@ void ScriptMain() {
     textLabelSet(HANDLING_MENU, "Handling");
     if (swaps::g_on) {
         swaps::SetNames();
-        if (!swaps::FindPart(swaps::OwnPart(0, 0))) LogLine("a", "Restart the game to get the engines. It only takes new parts while loading.");
     }
-    if (!g_inTime) LogLine("a", "The game loaded its shop items before the mod started. The engines and drive types may be missing until the next start.");
+    if (!g_inTime) LogLine("a", "The game loaded its shop items before the mod started, so the mod adds its own now.");
+    bool checked = !swaps::g_on; // that the game has our engines and drive types
     int menus = -1;
     const ULONGLONG begun = GetTickCount64();
     bool told = false;
@@ -2104,6 +2144,15 @@ void ScriptMain() {
         nextPages = time + 5000;
         // The pages come last, so nothing is offered before it can be fitted.
         if (Guarded(PARTS)) {
+            if (!checked) {
+                int added = LateParts();
+                checked = added >= 0;
+                if (added > 0) LogLine("a", "Engines and drive types added after loading: %d parts.", added);
+                if (!checked && !told && time - begun > 60000) {
+                    told = true;
+                    LogLine("a", "The game's part catalogue isn't ready, so the engines and drive types are missing.");
+                }
+            }
             Guarded(ITEMS_IN_GAME);
             Guarded(UNLOCK_OWN);
             int found = Guarded(PAGES_ADD);
@@ -2124,7 +2173,7 @@ void ScriptMain() {
 } // namespace
 
 #ifndef ARMOUR_TEST
-extern "C" __declspec(dllexport) void ViceHookOnLoad() { TryStart(); }
+extern "C" __declspec(dllexport) void ViceHookOnLoad() { FirstTry(); }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
     if (reason == DLL_PROCESS_ATTACH) {

@@ -37,7 +37,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.5"
+#define MOD_VERSION "1.3.6"
 
 namespace {
 
@@ -381,6 +381,13 @@ constexpr uint32_t GAME_BUILD = 1794606036; // PE timestamp of 1.0.2.1
 constexpr uintptr_t RVA_ADD_PART = 0xA79280;
 constexpr uintptr_t RVA_PARTS_IN_GROUP = 0x4AAF800;
 constexpr uintptr_t RVA_UNLOCK_ITEMS = 0x1DF7560;
+constexpr uintptr_t RVA_UNLOCK_TEST = 0x6132B0;
+constexpr uintptr_t RVA_UNLOCK_SET = 0xA922F90;
+constexpr uintptr_t UNLOCK_SET_LOCK = 0x28;
+constexpr uintptr_t RVA_FIND_UNLOCK = 0x93E950;
+constexpr uintptr_t RVA_ADD_UNLOCK = 0x2B24F80; // the caller holds the lock
+constexpr uintptr_t RVA_LOCK = 0x4B40;
+constexpr uintptr_t RVA_UNLOCK = 0x4D9DAB0;
 constexpr uintptr_t RVA_SHOP_PAGES = 0xABB8E50;
 constexpr uintptr_t RVA_COST_DATABASE = 0xABB9AA8;
 constexpr uintptr_t RVA_ITEM_DATABASE = 0xABB75A0;
@@ -537,6 +544,7 @@ struct PartGroup {
 
 using AddPartFn = void* (*)(PartDefinition* definition);
 using UnlockItemsFn = uintptr_t (*)(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d);
+using UnlockTestFn = bool (*)(const void* set, uint32_t id, uint8_t flags);
 using PartsInGroupFn = void* (*)(PartGroup* out, uint32_t group);
 
 HMODULE g_module = nullptr;
@@ -549,10 +557,20 @@ int g_price[GOOD_COUNT];
 uint32_t g_pageParts[PAGE_COUNT][GOOD_COUNT];
 uint32_t g_pagePartCount[PAGE_COUNT];
 std::vector<int> g_hookIds;
-std::once_flag g_startOnce;
+std::mutex g_startLock;
+bool g_started = false; // no more tries
 AddPartFn g_origAddPart = nullptr;
 UnlockItemsFn g_origUnlockItems = nullptr;
 PartsInGroupFn g_origPartsInGroup = nullptr;
+UnlockTestFn g_testUnlock = nullptr;
+// The game's own functions for its list of unlocked items: one byte of flags for each item.
+uint8_t* (*g_findUnlock)(void* set, uint32_t id) = nullptr;
+uint8_t* (*g_addUnlock)(void* set, uint32_t id) = nullptr;
+void (*g_lock)(void* lock) = nullptr;
+void (*g_unlock)(void* lock) = nullptr;
+std::vector<uint32_t> g_ownIds; // sorted, for the unlock test
+bool g_lateStart = false;       // test builds: act as if the game had loaded before the mod
+std::atomic<bool> g_inTime{false};
 
 std::string PathNextToPlugin(const char* extension) {
     char path[MAX_PATH] = {};
@@ -775,19 +793,38 @@ bool FillRecords() {
     return good;
 }
 
+// Changes when the game loads more models or loads them again.
+uint64_t LoadedModels() {
+    auto* models = *(Catalogue**)(g_game + RVA_MODEL_CATALOGUE);
+    auto* parts = *(Catalogue**)(g_game + RVA_PART_CATALOGUE);
+    if (!models || !models->offsets || !parts) return 0;
+    uint64_t loaded = std::count_if(models->offsets, models->offsets + models->count, [](uint32_t offset) { return offset != 0; });
+    return loaded ^ ((uint64_t)models << 12) ^ ((uint64_t)parts << 24);
+}
+
+const char* g_partsMissing = "";
+
 bool OpenParts() {
     static bool done = false;
-    if (done) return true;
+    static uint64_t seen = 0;
+    uint64_t now = LoadedModels();
+    if (done && now == seen) return true;
     for (const Good& good : GOODS) {
         CatalogueEntry* entry = FindEntry(RVA_PART_CATALOGUE, good.part);
-        if (!entry) return false;
+        if (!entry) {
+            g_partsMissing = "some of the parts";
+            return done;
+        }
         OpenPart((PartDefinition*)entry->definition);
     }
     std::vector<uint8_t*> suspensionKits;
     auto groups = FindGroups(&suspensionKits);
-    if (groups.size() != std::size(KIT_GROUPS)) return false;
+    if (groups.size() != std::size(KIT_GROUPS)) {
+        g_partsMissing = "some of the kits";
+        return done;
+    }
     static bool filled = FillRecords();
-    if (!filled) LogLine("a", "The part records aren't the ones we know: stiffness, the nitrous tank or the engine map may do nothing.");
+    if (!filled && !done) LogLine("a", "The part records aren't the ones we know: stiffness, the nitrous tank or the engine map may do nothing.");
     for (uint8_t* definition : groups[SUSPENSION_KIT_GROUP]) {
         ExtendGroup(definition);
         ExtendSlots(definition);
@@ -796,7 +833,8 @@ bool OpenParts() {
     for (auto& [id, definitions] : groups) {
         for (uint8_t* definition : definitions) *(uint64_t*)(definition + 0x40) |= WORKSHOP_BIT;
     }
-    LogLine("a", "Armour, tyres, glass and tuning are open to workshops.");
+    LogLine("a", done ? "More car models are loaded, their parts are open too." : "Armour, tyres, glass and tuning are open to workshops.");
+    seen = now;
     return done = true;
 }
 
@@ -822,8 +860,8 @@ uint32_t CategoryItem(uint32_t item) {
         for (int good = page.first; good <= page.last; good++) {
             if (GOODS[good].item != item) continue;
             switch (page.slot) {
-            case CALIPER_SLOT: case HANDBRAKE_SLOT: return 0x2FA30D9B;
-            case BRAKE_SLOT: return 0x7C93231C;
+            // Not 0x2FA30D9B, the game's other brake upgrade: after a late start nothing in its category could be bought.
+            case CALIPER_SLOT: case HANDBRAKE_SLOT: case BRAKE_SLOT: return 0x7C93231C;
             case SUSPENSION_SLOT: case STIFFNESS_SLOT: return 0x241C61F0;
             case TYRE_SLOT: case GRIP_SLOT: case WHEEL_SIZE_SLOT: case WHEEL_WIDTH_SLOT: case CAMBER_SLOT: case TRACK_SLOT:
             case STEERING_SLOT: case LAUNCH_SLOT: case BALANCE_SLOT: return 0x46A56927; // tyres
@@ -974,6 +1012,51 @@ void AddItems(const char* when) {
 }
 
 #include "EngineSwaps.h"
+
+// ---- Unlocks ----
+
+// The game lists the unlocked items once, while it loads. The workshop leaves out an item that isn't in the list, so ours
+// are added when the mod starts later than that. Returns how many are missing.
+int AddUnlocks() {
+    static bool told = false;
+    auto* set = *(uint8_t**)(g_game + RVA_UNLOCK_SET);
+    if (!set || !g_addUnlock) return (int)g_ownIds.size();
+    g_lock(set + UNLOCK_SET_LOCK);
+    const uint8_t* like = g_findUnlock(set, STOCK_TRANSMISSION);
+    const uint8_t flags = like ? *like : 0;
+    int added = 0, missing = 0;
+    for (uint32_t id : g_ownIds) {
+        if (g_findUnlock(set, id)) continue;
+        uint8_t* own = flags ? g_addUnlock(set, id) : nullptr;
+        if (own) *own = flags;
+        own ? added++ : missing++;
+    }
+    g_unlock(set + UNLOCK_SET_LOCK);
+    if (added) LogLine("a", "Added to the game's list of unlocked items: %d.", added);
+    if (missing && flags && !told) {
+        told = true;
+        LogLine("a", "The game's list of unlocked items is full, %d of ours are left out. Fewer mods with shop items may help.", missing);
+    }
+    return missing;
+}
+
+void LogUnlocks() {
+    const void* set = *(const void**)(g_game + RVA_UNLOCK_SET);
+    if (!set || !g_testUnlock) return;
+    auto flagsOf = [&](uint32_t id) {
+        int flags = 0;
+        for (int bit = 1; bit < 256; bit *= 2) flags |= g_testUnlock(set, id, (uint8_t)bit) ? bit : 0;
+        return flags;
+    };
+    std::map<int, int> found;
+    for (uint32_t id : g_ownIds) found[flagsOf(id)]++;
+    char text[200];
+    int length = 0;
+    for (auto [flags, count] : found) {
+        if (length < 160) length += snprintf(text + length, sizeof(text) - length, " %02X x%d,", flags, count);
+    }
+    LogLine("a", "Unlock flags the game gave our items:%s its own: %02X, %02X, %02X.", text, flagsOf(STOCK_TRANSMISSION), flagsOf(TURBO_ITEM), flagsOf(ENGINE_ITEM));
+}
 
 // ---- Workshop pages ----
 
@@ -1715,7 +1798,7 @@ bool ShowUpdate(ULONGLONG time) {
 
 // ---- One guarded entry for everything that touches the game's data ----
 
-enum Work { ITEMS_LOADING, ITEMS_IN_GAME, PARTS, PAGES_ADD, PAGES_REMOVE, NAMES_BACK, CARS };
+enum Work { ITEMS_LOADING, ITEMS_IN_GAME, PARTS, PAGES_ADD, PAGES_REMOVE, NAMES_BACK, CARS, UNLOCK_OWN, UNLOCKS };
 
 int DoWork(Work work) {
     switch (work) {
@@ -1725,6 +1808,8 @@ int DoWork(Work work) {
     case PAGES_ADD: return UpdatePages(true);
     case NAMES_BACK: swaps::DressItems(false); return 1;
     case CARS: swaps::ForgetGoneCars(); return 1;
+    case UNLOCK_OWN: return AddUnlocks();
+    case UNLOCKS: LogUnlocks(); return 1;
     default: return UpdatePages(false);
     }
 }
@@ -1743,6 +1828,7 @@ int Guarded(Work work) {
 // ---- Hooks ----
 
 void* AddPartHook(PartDefinition* definition) {
+    if (g_lateStart) return g_origAddPart(definition);
     OpenPart(definition);
     void* part = g_origAddPart(definition);
     if (swaps::g_on) swaps::AddParts(definition);
@@ -1751,8 +1837,11 @@ void* AddPartHook(PartDefinition* definition) {
 
 // The game unlocks its shop items once, while loading. Anything added later is never sold.
 uintptr_t UnlockItemsHook(uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d) {
-    Guarded(ITEMS_LOADING);
-    Guarded(PARTS);
+    if (!g_lateStart) {
+        g_inTime = true;
+        Guarded(ITEMS_LOADING);
+        Guarded(PARTS);
+    }
     return g_origUnlockItems(a, b, c, d);
 }
 
@@ -1776,6 +1865,15 @@ uint8_t* FollowJumps(uint8_t* code) {
     return code;
 }
 
+// Takes a function of the game after a look at its first bytes. Another mod's jump there is fine, it leads on to the game.
+template <typename T>
+bool Take(uintptr_t rva, const uint8_t (&expected)[7], T* function) {
+    uint8_t* code = g_game + rva;
+    if (!IsJump(code) && memcmp(code, expected, sizeof(expected))) return false;
+    *function = (T)code;
+    return true;
+}
+
 template <typename T>
 bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detour, T* original) {
     uint8_t* target = g_game + rva;
@@ -1784,6 +1882,12 @@ bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detou
         return false;
     }
     int id = hookInstall(g_module, target, (void*)detour, (void**)original, nullptr, 0);
+    if (id <= 0 && target[0] == 0xE9) {
+        // VISE's stand-in for ViceHook goes in front of another mod's jump only when it's told the bytes there.
+        uint8_t there[8];
+        memcpy(there, target, sizeof(there));
+        id = hookInstall(g_module, target, (void*)detour, (void**)original, there, sizeof(there));
+    }
     if (id <= 0) {
         // ViceHook allows one plugin per function. The engine mod is there first, so go in front of its function.
         uint8_t* next = FollowJumps(target);
@@ -1888,14 +1992,21 @@ bool HookSwaps() {
     return false;
 }
 
-void Start() {
-    LogLine("w", "Maze Speedworks " MOD_VERSION);
+// False when it's worth another try. VISE has a ViceHook.dll of its own, which gives no game image and makes no hooks
+// while it calls ViceHookOnLoad. Both work once the mod's script runs.
+bool Start() {
     g_game = (uint8_t*)getGameImage(&g_gameSize);
-    if (!g_game || getGameVersion() != GAME_BUILD) {
-        LogLine("a", "This game build isn't supported. The mod is off.");
-        return;
+    uint32_t build = getGameVersion();
+    if (!g_game || !build) return false;
+    if (build != GAME_BUILD) {
+        LogLine("a", "This game build isn't supported: %u, the mod is made for %u. The mod is off.", build, GAME_BUILD);
+        return true;
     }
     LoadSettings();
+#ifdef LATE_TEST
+    g_lateStart = GetPrivateProfileIntA("Test", "LateStart", 0, PathNextToPlugin(".ini").c_str()) != 0;
+    if (g_lateStart) LogLine("a", "TEST: acting as if the game had loaded before the mod.");
+#endif
     swaps::g_on = HookSwaps();
     g_ready = Hook("part catalogue", RVA_ADD_PART, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53}, AddPartHook, &g_origAddPart) &&
               Hook("item unlocks", RVA_UNLOCK_ITEMS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, UnlockItemsHook, &g_origUnlockItems) &&
@@ -1904,13 +2015,40 @@ void Start() {
         swaps::g_on = false;
         RemoveHooks();
     }
-    LogLine("a", g_ready ? "Ready." : "The mod is off.");
+    if (g_ready) {
+        for (const OwnItem& own : OwnItems()) g_ownIds.push_back(own.item);
+        std::sort(g_ownIds.begin(), g_ownIds.end());
+        // Only called, for the log. It isn't hooked: ExtendedShops hooks it, and there is room for one mod.
+        if (!Take(RVA_UNLOCK_TEST, {0x53, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x79}, &g_testUnlock)) g_testUnlock = nullptr;
+        if (!Take(RVA_FIND_UNLOCK, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20}, &g_findUnlock) || !Take(RVA_LOCK, {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55}, &g_lock) ||
+            !Take(RVA_UNLOCK, {0x48, 0x8B, 0x01, 0xFF, 0x49, 0x10, 0x75}, &g_unlock) || !Take(RVA_ADD_UNLOCK, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56}, &g_addUnlock)) {
+            g_addUnlock = nullptr;
+            LogLine("a", "The game's list of unlocked items can't be changed. After a late start the tuning pages may be missing.");
+        }
+    }
+    if (g_ready) LogLine("a", "Ready.");
+    return g_ready;
 }
 
-void EnsureStarted() { std::call_once(g_startOnce, Start); }
+// ViceHook calls the first try while the game loads, the script makes the others.
+bool TryStart() {
+    std::lock_guard<std::mutex> lock(g_startLock);
+    static int tries = 0;
+    if (g_started) return true;
+    if (!tries++) {
+        int hook = getHookVersion();
+        LogLine("w", "Maze Speedworks " MOD_VERSION);
+        LogLine("a", "ViceHook %d.%d.%d%s.", hook >> 16, hook >> 8 & 255, hook & 255, GetModuleHandleA("vise_core.dll") ? ", VISE is there too" : "");
+    }
+    g_started = Start();
+    if (!g_started && tries == 1) LogLine("a", "Not ready yet (game image %s, build %u). Trying again when the game runs.", g_game ? "found" : "missing", getGameVersion());
+    return g_started;
+}
 
 void ScriptMain() {
-    EnsureStarted();
+    // Refused hooks get two more tries, a missing game ten seconds.
+    for (int i = 0; !TryStart() && i < (g_game && getGameVersion() ? 1 : 20); i++) scriptWait(500);
+    if (!g_started) LogLine("a", "The mod is off: game image %s, build %u.", g_game ? "found" : "missing", getGameVersion());
     FinishUpdate(OwnFiles());
     StartUpdateCheck();
     if (!g_ready) {
@@ -1932,7 +2070,10 @@ void ScriptMain() {
         swaps::SetNames();
         if (!swaps::FindPart(swaps::OwnPart(0, 0))) LogLine("a", "Restart the game to get the engines. It only takes new parts while loading.");
     }
+    if (!g_inTime) LogLine("a", "The game loaded its shop items before the mod started. The engines and drive types may be missing until the next start.");
     int menus = -1;
+    const ULONGLONG begun = GetTickCount64();
+    bool told = false;
     Vehicle last;
     ULONGLONG nextParts = 0, nextPages = 0, nextMeasure = 0;
     while (!g_failed) {
@@ -1964,10 +2105,17 @@ void ScriptMain() {
         // The pages come last, so nothing is offered before it can be fitted.
         if (Guarded(PARTS)) {
             Guarded(ITEMS_IN_GAME);
+            Guarded(UNLOCK_OWN);
             int found = Guarded(PAGES_ADD);
             if (swaps::g_on) Guarded(CARS);
-            if (found != menus) LogLine("a", "Workshop menus with the tuning pages: %d.", found);
+            if (found != menus) {
+                LogLine("a", "Workshop menus with the tuning pages: %d.", found);
+                Guarded(UNLOCKS);
+            }
             menus = found;
+        } else if (!told && !g_failed && time - begun > 60000) {
+            told = true;
+            LogLine("a", "The game still hasn't loaded %s the mod needs, so nothing is added to the workshops.", g_partsMissing);
         }
     }
     while (true) scriptWait(60000);
@@ -1976,7 +2124,7 @@ void ScriptMain() {
 } // namespace
 
 #ifndef ARMOUR_TEST
-extern "C" __declspec(dllexport) void ViceHookOnLoad() { EnsureStarted(); }
+extern "C" __declspec(dllexport) void ViceHookOnLoad() { TryStart(); }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
     if (reason == DLL_PROCESS_ATTACH) {

@@ -1,6 +1,19 @@
 MAZE SPEEDWORKS - CHANGES
 =========================
 
+1.3.6
+- Fixed missing menus and parts that couldn't be bought when the mod
+  starts after the game has loaded its shop items.
+- If the game isn't ready at first, the mod now tries again. This should
+  fix "This game build isn't supported" on build 1.0.2.1 and "Couldn't
+  hook the part catalogue function".
+- Parts are now also opened for car models that load later.
+- MazeSpeedworks.log says more about what went wrong.
+- Prices and settings are unchanged.
+- Known limit: if the mod starts late, Engine Swap and Drive Type can
+  still be missing. This can happen with launchers or loaders that start
+  mods after the game has loaded.
+
 1.3.5
 - The mod's own updater works now. In 1.3.0 and 1.3.4 it downloaded the
   new version but couldn't put it in place.

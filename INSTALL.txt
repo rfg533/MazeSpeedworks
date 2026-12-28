@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.3.5 - INSTALLATION
+MAZE SPEEDWORKS 1.3.6 - INSTALLATION
 ====================================
 By maze179
 
@@ -27,8 +27,9 @@ INSTALL
    Drivetrain and Protection menus. Engine Swap, Engine Map, Weight
    Reduction and Nitrous Tank are in the tab itself.
 
-Reloading plugins while the game runs is not enough. The items are only
-added while the game loads.
+Restart the game after installing. Reloading plugins while the game runs
+is not enough: Engine Swap and Drive Type can only be added while the
+game loads.
 
 IF THE NAMES ARE MISSING OR WRONG (needs VISE)
 Another mod may be blocking the names. If you use VISE, copy

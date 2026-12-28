@@ -6,7 +6,7 @@
 
 **Workshop tuning and armour for GTA VI**
 
-![Version](https://img.shields.io/badge/version-1.3.6-ff4fb4)
+![Version](https://img.shields.io/badge/version-1.3.7-ff4fb4)
 ![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
 ![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
 ![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
@@ -19,15 +19,21 @@
 
 Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
-## 🆕 New in 1.3.6
+## 🆕 New in 1.3.7
+
+- Engine Swap and Drive Type now also work when the mod starts after the game has loaded its shop items. Before, their pages were missing.
+- You no longer need to change anything in your launcher or loader for this.
+- Parts, prices and settings are unchanged.
+
+> From 1.3.5, the mod can update itself. From 1.3.4 or older, update by hand this one time. Close the game and replace MazeSpeedworks.asi in the folder that contains ViceHook.dll. From 1.2.0 or older, replace MazeSpeedworks.png too.
+
+## 🔧 New in 1.3.6
 
 - Fixed missing menus and parts that couldn't be bought when the mod starts after the game has loaded its shop items.
 - If the game isn't ready at first, the mod now tries again. This should fix "This game build isn't supported" on build 1.0.2.1 and "Couldn't hook the part catalogue function".
 - Parts are now also opened for car models that load later.
 - MazeSpeedworks.log says more about what went wrong.
 - Prices and settings are unchanged.
-
-> From 1.3.5, the mod can update itself. From 1.3.4 or older, update by hand this one time. Close the game and replace MazeSpeedworks.asi in the folder that contains ViceHook.dll. From 1.2.0 or older, replace MazeSpeedworks.png too.
 
 ## 🔧 New in 1.3.5
 
@@ -186,7 +192,6 @@ Restart the game after a change.
 
 ## 💡 Good to know
 
-- If the mod starts late, Engine Swap and Drive Type can be missing. This can happen with launchers or loaders that start mods after the game has loaded.
 - Brake force, brake balance, handbrake, steering, gearing, launch control, weight and grip work on the car **you** are driving, about a second after you take the wheel.
 - Lowering the car by 5 cm or more also makes the suspension stiffer.
 - Strong brakes with a 40/60 balance can spin the car. 🌀

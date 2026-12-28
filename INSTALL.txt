@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.3.6 - INSTALLATION
+MAZE SPEEDWORKS 1.3.7 - INSTALLATION
 ====================================
 By maze179
 
@@ -28,8 +28,7 @@ INSTALL
    Reduction and Nitrous Tank are in the tab itself.
 
 Restart the game after installing. Reloading plugins while the game runs
-is not enough: Engine Swap and Drive Type can only be added while the
-game loads.
+is not enough.
 
 IF THE NAMES ARE MISSING OR WRONG (needs VISE)
 Another mod may be blocking the names. If you use VISE, copy

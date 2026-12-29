@@ -221,7 +221,9 @@ A few seconds after loading, a banner should slide in at the top of the screen. 
 
 [Open an issue](../../issues) with the car's name and your `MazeSpeedworks.log`, which is next to the mod. The log also records your 0 to 100 km/h time and stopping distance, so you can compare parts.
 
-## 🛠️ Building from source
+## 🛠️ For developers: building from source
+
+**Players don't need this.** Just download the ZIP.
 
 You need Visual Studio with C++ and the ViceHook SDK. In the x64 Native Tools prompt, run:
 

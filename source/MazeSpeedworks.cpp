@@ -38,7 +38,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.9"
+#define MOD_VERSION "1.4.0"
 
 namespace {
 
@@ -1362,8 +1362,8 @@ Vehicle DrivenCar() {
 
 // ---- The banner shown once when the mod is ready ----
 
-constexpr const char* BANNER_TEXT = "Mod loaded, version " MOD_VERSION;
-constexpr float BANNER_SHAPE = 1200.0f / 300.0f; // of the picture MazeSpeedworks.png
+constexpr const char* BANNER_TEXT = MOD_VERSION " loaded";
+constexpr float BANNER_SHAPE = 1200.0f / 220.0f; // of the picture MazeSpeedworks.png
 bool g_bannerOn = true;
 
 // Width to height of the game's window.
@@ -1375,10 +1375,10 @@ float WindowShape() {
     return 16.0f / 9;
 }
 
-// The add-ons say by themselves when they work: Maze Engines has the engine models, Maze Wheels has the rims.
+// The add-ons say by themselves when they work: Maze Engines has the engine models, Maze Wheels the rims, Maze Exhausts the exhausts.
 std::string WorkingAddOns() {
     struct AddOn { const char* name; const char* question; int (*ready)(); };
-    static AddOn addOns[] = {{"Maze Engines", "MazeEnginesReady"}, {"Maze Wheels", "MazeWheelsReady"}};
+    static AddOn addOns[] = {{"Engines", "MazeEnginesReady"}, {"Wheels", "MazeWheelsReady"}, {"Exhausts", "MazeExhaustsReady"}};
     HMODULE all[1024];
     DWORD size = 0;
     std::string names;
@@ -1386,7 +1386,7 @@ std::string WorkingAddOns() {
         if (!addOn.ready && (size || K32EnumProcessModules(GetCurrentProcess(), all, sizeof(all), &size))) {
             for (DWORD i = 0; !addOn.ready && i < std::min<DWORD>(size / sizeof(HMODULE), 1024); i++) addOn.ready = (int (*)())GetProcAddress(all[i], addOn.question);
         }
-        if (addOn.ready && addOn.ready()) names += (names.empty() ? "+ " : "  + ") + std::string(addOn.name);
+        if (addOn.ready && addOn.ready()) names += (names.empty() ? "+ " : "     + ") + std::string(addOn.name);
     }
     return names;
 }
@@ -1407,17 +1407,23 @@ bool DrawBanner(ULONGLONG time) {
     in = in * (2 - in);
     float screen = WindowShape();
     // Sizes in parts of the window's height, so it looks the same on a wide screen.
-    float h = 0.091f, w = h * BANNER_SHAPE / screen, x = 0.5f - w / 2, y = -h + in * (h + 0.04f);
+    float h = 0.07f, w = h * BANNER_SHAPE / screen, x = 0.5f - w / 2, y = -h + in * (h + 0.04f);
     if (picture >= 0) drawImage(picture, x, y, w, h, in);
     else {
-        drawRect(x, y, w, h, 0x3A1168E6);
-        drawTextFont("Maze Speedworks", x + w * 0.29f, y + h * 0.2f, h * 0.3f, 0xFFFFFFFF, 0, 2);
+        drawRect(x, y, w, h, 0x150F24E6);
+        drawTextFont("Maze Speedworks", x + w * 0.21f, y + h * 0.2f, h * 0.36f, 0xFFFFFFFF, 0, 2);
     }
-    drawTextFont(BANNER_TEXT, x + w * 0.535f, y + h * 0.62f, h * 0.15f, 0x62FFF2FF, 0, 3);
+    const float left = x + w * 0.209f, size = h * 0.15f, row = y + h * 0.645f;
+    drawTextFont(BANNER_TEXT, left, row, size, 0x1FE0D6FF, 0, 3);
+    drawRect(x + w * 0.022f, y + h * 0.986f, w * 0.956f * (1 - age / (float)STAY), h * 0.014f, 0x1FE0D6FF); // the time it stays
     static std::string addOns;
     static ULONGLONG asked = 0;
     if (time - asked >= 500) asked = time, addOns = WorkingAddOns();
-    if (!addOns.empty()) drawTextFont(addOns.c_str(), x + w * 0.535f, y + h * 0.79f, h * 0.12f, 0xFFC2E6FF, 0, 3);
+    if (!addOns.empty()) {
+        // Next to the version, smaller when there isn't enough room.
+        const float from = left + getTextWidthFont(BANNER_TEXT, size, 3) + w * 0.045f, room = x + w * 0.975f - from, width = getTextWidthFont(addOns.c_str(), size, 3);
+        drawTextFont(addOns.c_str(), from, row, width > room ? size * room / width : size, 0xCFC4E6FF, 0, 3);
+    }
     return true;
 }
 

@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.3.9 - INSTALLATION
+MAZE SPEEDWORKS 1.4.0 - INSTALLATION
 ====================================
 By maze179
 
@@ -39,12 +39,17 @@ Then restart the game. Without VISE you don't need this file.
 OPTIONAL ADD-ON: MAZE ENGINES
 Shows the swapped engine under the bonnet. Download it separately:
 https://github.com/rfg533/MazeEngines/releases
-With the add-on installed, the start banner also says "+ Maze Engines".
+With the add-on installed, the start banner also says "+ Engines".
 
 OPTIONAL ADD-ON: MAZE WHEELS
 Adds 35 new rims to the workshop. Download it separately:
 https://github.com/rfg533/MazeWheels/releases
-With the add-on installed, the start banner also says "+ Maze Wheels".
+With the add-on installed, the start banner also says "+ Wheels".
+
+OPTIONAL ADD-ON: MAZE EXHAUSTS
+Adds 22 new exhausts to the workshop. Download it separately:
+https://github.com/rfg533/MazeExhausts/releases
+With the add-on installed, the start banner also says "+ Exhausts".
 
 UPDATE
 From 1.3.5 on, the mod can update itself. When there is a new version, it

@@ -38,7 +38,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.8"
+#define MOD_VERSION "1.3.9"
 
 namespace {
 
@@ -1375,15 +1375,20 @@ float WindowShape() {
     return 16.0f / 9;
 }
 
-// Maze Engines, the add-on with the engine models, says by itself when it works.
-bool EnginesReady() {
-    static int (*ready)() = nullptr;
+// The add-ons say by themselves when they work: Maze Engines has the engine models, Maze Wheels has the rims.
+std::string WorkingAddOns() {
+    struct AddOn { const char* name; const char* question; int (*ready)(); };
+    static AddOn addOns[] = {{"Maze Engines", "MazeEnginesReady"}, {"Maze Wheels", "MazeWheelsReady"}};
     HMODULE all[1024];
     DWORD size = 0;
-    if (!ready && K32EnumProcessModules(GetCurrentProcess(), all, sizeof(all), &size)) {
-        for (DWORD i = 0; !ready && i < std::min<DWORD>(size / sizeof(HMODULE), 1024); i++) ready = (int (*)())GetProcAddress(all[i], "MazeEnginesReady");
+    std::string names;
+    for (AddOn& addOn : addOns) {
+        if (!addOn.ready && (size || K32EnumProcessModules(GetCurrentProcess(), all, sizeof(all), &size))) {
+            for (DWORD i = 0; !addOn.ready && i < std::min<DWORD>(size / sizeof(HMODULE), 1024); i++) addOn.ready = (int (*)())GetProcAddress(all[i], addOn.question);
+        }
+        if (addOn.ready && addOn.ready()) names += (names.empty() ? "+ " : "  + ") + std::string(addOn.name);
     }
-    return ready && ready();
+    return names;
 }
 
 // Every frame while it returns true: slides in from the top, stays, and slides out.
@@ -1409,7 +1414,10 @@ bool DrawBanner(ULONGLONG time) {
         drawTextFont("Maze Speedworks", x + w * 0.29f, y + h * 0.2f, h * 0.3f, 0xFFFFFFFF, 0, 2);
     }
     drawTextFont(BANNER_TEXT, x + w * 0.535f, y + h * 0.62f, h * 0.15f, 0x62FFF2FF, 0, 3);
-    if (EnginesReady()) drawTextFont("+ Maze Engines", x + w * 0.535f, y + h * 0.79f, h * 0.12f, 0xFFC2E6FF, 0, 3);
+    static std::string addOns;
+    static ULONGLONG asked = 0;
+    if (time - asked >= 500) asked = time, addOns = WorkingAddOns();
+    if (!addOns.empty()) drawTextFont(addOns.c_str(), x + w * 0.535f, y + h * 0.79f, h * 0.12f, 0xFFC2E6FF, 0, 3);
     return true;
 }
 
@@ -2188,7 +2196,7 @@ void ScriptMain() {
 #ifndef ARMOUR_TEST
 extern "C" __declspec(dllexport) void ViceHookOnLoad() { FirstTry(); }
 
-// Maze Engines asks about its own updates at the same place on the screen, and waits while this is on it.
+// The add-ons ask about their own updates at the same place on the screen, and wait while this is on it.
 extern "C" __declspec(dllexport) int MazeSpeedworksUpdating() { return g_update != UPDATE_NONE ? 1 : 0; }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {

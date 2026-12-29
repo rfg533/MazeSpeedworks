@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.3.8 - INSTALLATION
+MAZE SPEEDWORKS 1.3.9 - INSTALLATION
 ====================================
 By maze179
 
@@ -40,6 +40,11 @@ OPTIONAL ADD-ON: MAZE ENGINES
 Shows the swapped engine under the bonnet. Download it separately:
 https://github.com/rfg533/MazeEngines/releases
 With the add-on installed, the start banner also says "+ Maze Engines".
+
+OPTIONAL ADD-ON: MAZE WHEELS
+Adds 35 new rims to the workshop. Download it separately:
+https://github.com/rfg533/MazeWheels/releases
+With the add-on installed, the start banner also says "+ Maze Wheels".
 
 UPDATE
 From 1.3.5 on, the mod can update itself. When there is a new version, it

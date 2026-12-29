@@ -1,6 +1,15 @@
 MAZE SPEEDWORKS - CHANGES
 =========================
 
+1.3.9
+- Ready for Maze Wheels, the new add-on with 35 new rims for the
+  workshop.
+- If Maze Wheels is installed and working, the start banner says so,
+  next to Maze Engines if you have that too.
+- Maze Wheels is a separate, optional download. Maze Speedworks works
+  without it as before.
+- Parts, prices and settings are unchanged.
+
 1.3.8
 - Ready for Maze Engines, the new add-on that shows the swapped engine
   under the bonnet: 23 engine models with 4 looks each.

@@ -19,6 +19,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h>
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <intrin.h>
@@ -37,7 +38,7 @@
 #include "main.h"
 #include "natives.h"
 
-#define MOD_VERSION "1.3.7"
+#define MOD_VERSION "1.3.8"
 
 namespace {
 
@@ -1374,6 +1375,17 @@ float WindowShape() {
     return 16.0f / 9;
 }
 
+// Maze Engines, the add-on with the engine models, says by itself when it works.
+bool EnginesReady() {
+    static int (*ready)() = nullptr;
+    HMODULE all[1024];
+    DWORD size = 0;
+    if (!ready && K32EnumProcessModules(GetCurrentProcess(), all, sizeof(all), &size)) {
+        for (DWORD i = 0; !ready && i < std::min<DWORD>(size / sizeof(HMODULE), 1024); i++) ready = (int (*)())GetProcAddress(all[i], "MazeEnginesReady");
+    }
+    return ready && ready();
+}
+
 // Every frame while it returns true: slides in from the top, stays, and slides out.
 bool DrawBanner(ULONGLONG time) {
     constexpr ULONGLONG SLIDE = 450, STAY = 7000;
@@ -1397,6 +1409,7 @@ bool DrawBanner(ULONGLONG time) {
         drawTextFont("Maze Speedworks", x + w * 0.29f, y + h * 0.2f, h * 0.3f, 0xFFFFFFFF, 0, 2);
     }
     drawTextFont(BANNER_TEXT, x + w * 0.535f, y + h * 0.62f, h * 0.15f, 0x62FFF2FF, 0, 3);
+    if (EnginesReady()) drawTextFont("+ Maze Engines", x + w * 0.535f, y + h * 0.79f, h * 0.12f, 0xFFC2E6FF, 0, 3);
     return true;
 }
 
@@ -2174,6 +2187,9 @@ void ScriptMain() {
 
 #ifndef ARMOUR_TEST
 extern "C" __declspec(dllexport) void ViceHookOnLoad() { FirstTry(); }
+
+// Maze Engines asks about its own updates at the same place on the screen, and waits while this is on it.
+extern "C" __declspec(dllexport) int MazeSpeedworksUpdating() { return g_update != UPDATE_NONE ? 1 : 0; }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
     if (reason == DLL_PROCESS_ATTACH) {

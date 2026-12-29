@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.3.7 - INSTALLATION
+MAZE SPEEDWORKS 1.3.8 - INSTALLATION
 ====================================
 By maze179
 
@@ -35,6 +35,11 @@ Another mod may be blocking the names. If you use VISE, copy
 scripts\maze_speedworks_names.luau into VISE's scripts folder, for VODKA:
 %LOCALAPPDATA%\VODKA\scripts
 Then restart the game. Without VISE you don't need this file.
+
+OPTIONAL ADD-ON: MAZE ENGINES
+Shows the swapped engine under the bonnet. Download it separately:
+https://github.com/rfg533/MazeEngines/releases
+With the add-on installed, the start banner also says "+ Maze Engines".
 
 UPDATE
 From 1.3.5 on, the mod can update itself. When there is a new version, it

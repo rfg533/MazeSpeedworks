@@ -6,7 +6,7 @@
 
 **Workshop tuning and armour for GTA VI**
 
-![Version](https://img.shields.io/badge/version-1.3.7-ff4fb4)
+![Version](https://img.shields.io/badge/version-1.3.8-ff4fb4)
 ![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
 ![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
 ![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
@@ -19,13 +19,26 @@
 
 Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
-## 🆕 New in 1.3.7
+## 🆕 New in 1.3.8
+
+- Ready for Maze Engines, the new add-on that shows the swapped engine under the bonnet: 23 engine models with 4 looks each.
+- If Maze Engines is installed and working, the start banner says so.
+- Maze Engines is a separate, optional download. Maze Speedworks works without it as before.
+- Parts, prices and settings are unchanged.
+
+> From 1.3.5, the mod can update itself. From 1.3.4 or older, update by hand this one time. Close the game and replace MazeSpeedworks.asi in the folder that contains ViceHook.dll. From 1.2.0 or older, replace MazeSpeedworks.png too.
+
+## 🔩 Add-on: Maze Engines
+
+An engine swap changes the performance and the sound. The free add-on [**Maze Engines**](https://github.com/rfg533/MazeEngines) also changes what you see under the bonnet: every one of the 23 engines gets its own 3D model, and its look follows the engine upgrade, from worn (Level 1) to race (Level 4). It needs Maze Speedworks and VISE.
+
+📥 [**Download Maze Engines**](https://github.com/rfg533/MazeEngines/releases/latest)
+
+## 🔧 New in 1.3.7
 
 - Engine Swap and Drive Type now also work when the mod starts after the game has loaded its shop items. Before, their pages were missing.
 - You no longer need to change anything in your launcher or loader for this.
 - Parts, prices and settings are unchanged.
-
-> From 1.3.5, the mod can update itself. From 1.3.4 or older, update by hand this one time. Close the game and replace MazeSpeedworks.asi in the folder that contains ViceHook.dll. From 1.2.0 or older, replace MazeSpeedworks.png too.
 
 ## 🔧 New in 1.3.6
 

@@ -1,10 +1,11 @@
-MAZE SPEEDWORKS 1.4.0 - INSTALLATION
+MAZE SPEEDWORKS 1.4.1 - INSTALLATION
 ====================================
 By maze179
 
 BEFORE YOU START
 1. Check that your game build is 1.0.2.1.
-2. Install ViceHook 0.31.0 or newer, if you don't have it:
+2. You need ViceHook 0.31.0 or newer or VISE. VISE has a ViceHook of
+   its own. ViceHook is here:
    https://github.com/0x000NULL/vicehook/releases
 3. Back up your save.
 4. Close the game.
@@ -15,14 +16,24 @@ BEFORE YOU START
    in, its pages are used instead of these.
 
 INSTALL
-1. Open the folder that contains ViceHook.dll. This is your launcher's
-   mods folder, not the game folder. For VODKA it is usually:
-   %LOCALAPPDATA%\VODKA\mods
-2. Copy MazeSpeedworks.asi and MazeSpeedworks.png from the mods folder of
-   this archive into that folder.
-3. Start the game and load your save. A banner at the top of the screen
+1. Close the game.
+2. Open the folder of your launcher, not the game folder. For VODKA it is
+   usually:
+   %LOCALAPPDATA%\VODKA
+3. Look in its mods folder. Is ViceHook.dll there?
+
+   YES: copy everything from the mods folder of this archive into that
+   mods folder.
+
+   NO, YOU ONLY HAVE VISE: VISE has a ViceHook of its own.
+   - Copy MazeSpeedworks.asi and MazeSpeedworks.png into the plugins folder,
+     which is next to mods.
+
+   Use one of the two, never both.
+
+4. Start the game and load your save. A banner at the top of the screen
    shows that the mod works.
-4. Drive a car into a workshop and open the Performance tab.
+5. Drive a car into a workshop and open the Performance tab.
    The new pages are in the Brakes, Suspension, Steering, Wheels & Tyres,
    Drivetrain and Protection menus. Engine Swap, Engine Map, Weight
    Reduction and Nitrous Tank are in the tab itself.
@@ -31,7 +42,8 @@ Restart the game after installing. Reloading plugins while the game runs
 is not enough.
 
 IF THE NAMES ARE MISSING OR WRONG (needs VISE)
-Another mod may be blocking the names. If you use VISE, copy
+With VISE the mod adds the names by itself. If they are still missing
+after a second start, copy
 scripts\maze_speedworks_names.luau into VISE's scripts folder, for VODKA:
 %LOCALAPPDATA%\VODKA\scripts
 Then restart the game. Without VISE you don't need this file.
@@ -42,7 +54,7 @@ https://github.com/rfg533/MazeEngines/releases
 With the add-on installed, the start banner also says "+ Engines".
 
 OPTIONAL ADD-ON: MAZE WHEELS
-Adds 35 new rims to the workshop. Download it separately:
+Adds 43 new rims to the workshop. Download it separately:
 https://github.com/rfg533/MazeWheels/releases
 With the add-on installed, the start banner also says "+ Wheels".
 
@@ -57,7 +69,8 @@ asks you after the game loads. Hold A or Enter to download it, then restart
 the game. To turn this off, set CheckAtStart=0 under [Updates] in
 MazeSpeedworks.ini.
 
-From 1.3.4 or older, or by hand: close the game, then replace
+From 1.3.4 or older, from the plugins folder up to 1.4.0, or by hand:
+close the game, then replace
 MazeSpeedworks.asi and MazeSpeedworks.png. If you use the .luau file,
 replace it too. Your MazeSpeedworks.ini with prices is kept.
 
@@ -67,7 +80,7 @@ UNINSTALL
    mod, the other parts belong to the game itself. Loading a save with
    them fitted after removing the mod hasn't been tested.
 2. Close the game.
-3. Delete MazeSpeedworks.asi, .png, .ini and .log from the mods folder, and
+3. Delete MazeSpeedworks.asi, .png, .ini and .log from the mods or plugins folder, and
    maze_speedworks_names.luau from the scripts folder. After an automatic
    update, also delete the files with the same names that end in .old.
 

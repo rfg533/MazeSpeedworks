@@ -37,8 +37,10 @@
 #include <cmath>
 #include "main.h"
 #include "natives.h"
+#include "Notes.h"
+#include "Tune.h"
 
-#define MOD_VERSION "1.4.0"
+#define MOD_VERSION "1.4.1"
 
 namespace {
 
@@ -1239,6 +1241,13 @@ std::map<std::pair<uint64_t, uint64_t>, Tuned> g_tuned;
 bool Near(float a, float b) { return std::abs(a - b) <= 0.0005f * std::max(1.0f, std::abs(b)); }
 
 const Effect* g_wanted[SETTING_COUNT];
+
+// ViceHook's way when it has one, else our own.
+bool HandlingGet(Vehicle car, uint32_t field, float* value) { return vehicleHandlingGet(car, field, value) || tune::Get(&car, field, value); }
+bool HandlingSet(Vehicle car, uint32_t field, float value) {
+    float now = 0;
+    return vehicleHandlingGet(car, field, &now) ? vehicleHandlingSet(car, field, value) != 0 : tune::Set(&car, field, value);
+}
 int g_putBack = 0; // how often the game took a value back
 
 // Which of our parts the car has. Slow, so once a second and for a new car.
@@ -1267,10 +1276,10 @@ void HoldCar(Vehicle car) {
         const Effect* wanted = g_wanted[i];
         float now = 0;
         if (setting.action == GEARING && (wanted || tuned.ours[i])) {
-            if (gears < 0 && !vehicleHandlingGet(car, VH_HANDLING_GEAR_COUNT, &gears)) gears = 0;
+            if (gears < 0 && !HandlingGet(car, VH_HANDLING_GEAR_COUNT, &gears)) gears = 0;
             if (setting.field - VH_HANDLING_GEAR_RATIO(0) >= (uint32_t)gears) continue;
         }
-        if ((!wanted && !tuned.ours[i]) || !vehicleHandlingGet(car, setting.field, &now)) continue;
+        if ((!wanted && !tuned.ours[i]) || !HandlingGet(car, setting.field, &now)) continue;
         // Anything but what we set is the car's own: a new car under an old number, or the game's value back.
         if (!tuned.ours[i] || !Near(now, tuned.ours[i])) tuned.own[i] = now;
         float target = tuned.own[i];
@@ -1279,7 +1288,7 @@ void HoldCar(Vehicle car) {
             target = std::max(std::min(target, setting.most), 0.001f);
         }
         if (!Near(now, target)) {
-            if (!vehicleHandlingSet(car, setting.field, target)) continue;
+            if (!HandlingSet(car, setting.field, target)) continue;
             if (tuned.ours[i] && Near(target, tuned.ours[i])) {
                 g_putBack++;
             } else {
@@ -1313,10 +1322,10 @@ void MeasureBraking(Vehicle car) {
             running = false;
             if (lines++ < 200) {
                 float brakes = 0, share = 0, mass = 0, grip = 0;
-                vehicleHandlingGet(car, VH_HANDLING_BRAKE_FORCE, &brakes);
-                vehicleHandlingGet(car, VH_HANDLING_BRAKE_BIAS, &share);
-                vehicleHandlingGet(car, VH_HANDLING_MASS, &mass);
-                vehicleHandlingGet(car, VH_HANDLING_GRIP, &grip);
+                HandlingGet(car, VH_HANDLING_BRAKE_FORCE, &brakes);
+                HandlingGet(car, VH_HANDLING_BRAKE_BIAS, &share);
+                HandlingGet(car, VH_HANDLING_MASS, &mass);
+                HandlingGet(car, VH_HANDLING_GRIP, &grip);
                 LogLine("a", "Braking from 50 km/h: %.1f m (brakes %.3g, front share %.3g, mass %.4g, grip %.3g; put back %d times so far)", distance, brakes, share, mass, grip, g_putBack);
             }
         }
@@ -1600,7 +1609,20 @@ bool InstallFiles(const std::vector<UpdateFile>& files) {
         const std::wstring &target = files[i].target, fresh = target + L".new", next = target + L".next";
         bool had = Exists(target);
         if (had) good = CopyFileW(target.c_str(), (target + L".old").c_str(), FALSE);
-        if (good && MoveFileExW(fresh.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        bool placed = good && MoveFileExW(fresh.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (good && !placed && had && i + 1 == files.size()) {
+            // VISE runs the plugin itself, not a copy. Windows doesn't replace a running file, but lets it be renamed.
+            const std::wstring old = target + L".old";
+            if (MoveFileExW(target.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                placed = MoveFileExW(fresh.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH);
+                if (!placed) {
+                    const DWORD why = GetLastError();
+                    MoveFileExW(old.c_str(), target.c_str(), 0);
+                    SetLastError(why);
+                }
+            }
+        }
+        if (placed) {
             DeleteFileW(next.c_str()); // from an update before this one
             done.push_back({target, had});
             continue;
@@ -1633,7 +1655,7 @@ std::vector<UpdateFile> OwnFiles() {
 #else
     for (const wchar_t* scripts : {L"..\\scripts\\", L"scripts\\"}) {
         std::wstring names = folder + scripts + L"maze_speedworks_names.luau";
-        if (Exists(names)) files.push_back({"maze_speedworks_names" + edition + ".luau", names});
+        if (Exists(names) && !maze::ViseHook((const void*)&textLabelSet)) files.push_back({"maze_speedworks_names" + edition + ".luau", names});
     }
     files.push_back({"MazeSpeedworks.png", own.substr(0, own.find_last_of(L'.')) + L".png"});
     files.push_back({"MazeSpeedworks" + edition + ".asi", own}); // last, so it never comes without the others
@@ -1735,6 +1757,7 @@ constexpr ULONGLONG HOLD = 800;
 bool g_keyDown[ANSWER_COUNT];
 
 void OnKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp) {
+    maze::NoteKey(key, isUp);
     for (int i = 0; i < ANSWER_COUNT; i++) {
         if ((int)key == ANSWER_KEYS[i][0] || (int)key == ANSWER_KEYS[i][1]) g_keyDown[i] = !isUp;
     }
@@ -1932,6 +1955,10 @@ bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detou
         if (next != target) id = hookInstall(g_module, next, (void*)detour, (void**)original, nullptr, 0);
         if (id > 0) LogLine("a", "The %s function is shared with another mod.", name);
     }
+    if (id <= 0 && maze::Share(target, (void*)detour, (void**)original)) {
+        LogLine("a", "The %s function is shared with another mod, by a jump of our own.", name);
+        return true;
+    }
     if (id <= 0) {
         if (!g_quietTry) LogLine("a", "Couldn't hook the %s function.", name);
         return false;
@@ -1940,12 +1967,33 @@ bool Hook(const char* name, uintptr_t rva, const uint8_t (&expected)[7], T detou
     return true;
 }
 
+// The game puts a driven car's own mass back every frame, so it is given ours there. Once, when a car shows that ViceHook can't.
+tune::SetMassFn g_origSetMass = nullptr;
+void __fastcall SetMassHook(uint8_t* body, float mass) { g_origSetMass(body, tune::MassFor(body, mass)); }
+void TuneOurselves(Vehicle car) {
+    static bool asked = false;
+    float brakes = 0;
+    if (asked || !car.valid()) return;
+    asked = true;
+    if (vehicleHandlingGet(car, VH_HANDLING_BRAKE_FORCE, &brakes)) return;
+    if (!tune::Begin(g_game, g_gameSize)) {
+        LogLine("a", "This ViceHook can't tune cars and the mod can't either: brakes, grip, weight, steering and gearing stay as they are.");
+        return;
+    }
+    const bool held = Hook("mass", tune::RVA_SET_MASS, {0xC5, 0xFA, 0x11, 0x49, 0x4C, 0xE9, 0x06}, SetMassHook, &g_origSetMass);
+    float mass = 0, grip = 0;
+    HandlingGet(car, VH_HANDLING_BRAKE_FORCE, &brakes), HandlingGet(car, VH_HANDLING_MASS, &mass), HandlingGet(car, VH_HANDLING_GRIP, &grip);
+    LogLine("a", "This ViceHook can't tune cars, so the mod does it itself. This one: brakes %.3g, mass %.4g, grip %.3g. Mass %s.", brakes, mass, grip, held ? "held" : "not held");
+}
+
 void RemoveHooks() {
+    maze::Unshare();
     for (int id : g_hookIds) hookRemove(id);
     g_hookIds.clear();
 }
 
 void RestoreAll() {
+    maze::LetGo();
     g_stopTrying = true;
     g_updateStop = true;
     Guarded(PAGES_REMOVE);
@@ -2019,13 +2067,14 @@ bool HookSwaps() {
         LogLine("a", "Engine n' Drivetrain Swaps is installed too, so its engines and drive types are used instead of ours. Remove it to get ours.");
         return false;
     }
-    size_t before = g_hookIds.size();
+    size_t before = g_hookIds.size(), shared = maze::g_shared.size();
     if (Hook("car parts", swaps::RVA_APPLY_PARTS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, swaps::ApplyPartsHook, &swaps::g_origApplyParts) &&
         Hook("car sound", swaps::RVA_PICK_CAR_SOUND, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30}, swaps::PickCarSoundHook, &swaps::g_origPickCarSound) &&
         Hook("car sound update", swaps::RVA_CAR_SOUND_UPDATE, {0x56, 0x57, 0x53, 0xB8, 0x80, 0x10, 0x00}, swaps::CarSoundUpdateHook, &swaps::g_origCarSoundUpdate) &&
         Hook("part tags", swaps::RVA_PART_TAGS, {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56}, swaps::PartTagsHook, &swaps::g_origPartTags) &&
         Hook("parts list", swaps::RVA_PARTS_IN_SLOT, {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41}, swaps::PartsInSlotHook, &swaps::g_origPartsInSlot) &&
         Hook("shop parts list", swaps::RVA_PARTS_IN_SLOT_BY_SHOP, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83}, swaps::PartsInSlotByShopHook, &swaps::g_origPartsInSlotByShop)) return true;
+    maze::Unshare(shared);
     for (; g_hookIds.size() > before; g_hookIds.pop_back()) hookRemove(g_hookIds.back());
     if (!g_quietTry) LogLine("a", "Engine Swap and Drive Type are off. The rest of the mod works without them.");
     return false;
@@ -2039,6 +2088,10 @@ bool Start() {
     if (!g_game || !build) return false;
     if (build != GAME_BUILD) {
         LogLine("a", "This game build isn't supported: %u, the mod is made for %u. The mod is off.", build, GAME_BUILD);
+        return true;
+    }
+    if (!maze::OnlyOne("MazeSpeedworks")) {
+        LogLine("a", "Another copy of Maze Speedworks runs already, so this one is off. Keep only one, in mods or in plugins.");
         return true;
     }
     LoadSettings();
@@ -2117,25 +2170,29 @@ void ScriptMain() {
     for (int i = 0; !TryStart() && i < (g_game && getGameVersion() ? 1 : 20); i++) scriptWait(500);
     if (!g_started) LogLine("a", "The mod is off: game image %s, build %u.", g_game ? "found" : "missing", getGameVersion());
     FinishUpdate(OwnFiles());
+    maze::TellNews(PathNextToPlugin(".ini").c_str(), MOD_VERSION, "What's new in Maze Speedworks " MOD_VERSION, {"Runs next to Maze Wheels and Exhausts with VISE alone too.", "Tuning now works with VISE alone, part names are never blank.", "Updates install from the plugins folder too."});
     StartUpdateCheck();
     if (!g_ready) {
         // A game build the mod doesn't know is when an update matters most.
         for (int i = 0; i < 1200 && !WorldReady(GetTickCount64()); i++) scriptWait(500);
-        for (int i = 0; i < 600 && g_update == UPDATE_NONE; i++) scriptWait(100);
-        while (ShowUpdate(GetTickCount64())) scriptWait(0);
+        for (int i = 0; i < 600 && g_update == UPDATE_NONE && !maze::Noting(); i++) scriptWait(100);
+        while (ShowUpdate(GetTickCount64()) || maze::ShowNote(g_module, GetTickCount64())) scriptWait(0);
         return;
     }
-    for (int good = 0; good < GOOD_COUNT; good++) textLabelSet(GoodLabel(good), GOODS[good].title);
+    for (int good = 0; good < GOOD_COUNT; good++) maze::SetName(GoodLabel(good), GOODS[good].title);
     for (const Page& page : PAGES) {
-        textLabelSet(page.id, page.title);
-        textLabelSet(page.text, page.about);
-        textLabelSet(page.stock, page.stockTitle);
+        maze::SetName(page.id, page.title);
+        maze::SetName(page.text, page.about);
+        maze::SetName(page.stock, page.stockTitle);
     }
-    for (const Group& group : GROUPS) textLabelSet(group.id, group.title);
-    textLabelSet(HANDLING_MENU, "Handling");
+    for (const Group& group : GROUPS) maze::SetName(group.id, group.title);
+    maze::SetName(HANDLING_MENU, "Handling");
     if (swaps::g_on) {
         swaps::SetNames();
     }
+    const bool wrote = maze::FinishNames("maze_speedworks");
+    LogLine("a", "Names: %d set, %d refused%s.", (int)maze::g_names.size(), maze::g_namesRefused, wrote ? ", so VISE's scripts folder got a file with them" : "");
+    if (wrote) maze::Tell("Maze Speedworks added its part names", {"If parts in the workshop have no names yet, restart the game once."});
     if (!g_inTime) LogLine("a", "The game loaded its shop items before the mod started, so the mod adds its own now.");
     bool checked = !swaps::g_on; // that the game has our engines and drive types
     int menus = -1;
@@ -2156,16 +2213,17 @@ void ScriptMain() {
                 nextParts = time + 1000;
                 last = ReadParts(car) ? car : Vehicle{};
             }
+            TuneOurselves(car);
             if (car == last) HoldCar(car);
         } else {
             last = {};
         }
         // Only when the pages are in the workshops, so the banner means that the mod works.
         static bool ready = false;
-        if (menus >= 0 && !ready) ready = WorldReady(time);
+        if (!ready && (menus >= 0 || time - begun > 20000)) ready = WorldReady(time); // notes also when the pages can't come
         bool banner = g_bannerOn && ready && menus > 0;
         if (banner && !DrawBanner(time)) banner = g_bannerOn = false;
-        bool update = ready && !banner && ShowUpdate(time);
+        bool update = ready && !banner && (ShowUpdate(time) || maze::ShowNote(g_module, time));
         scriptWait(car.valid() || banner || update ? 0 : 50);
         if (time < nextPages) continue;
         nextPages = time + 5000;
@@ -2194,7 +2252,7 @@ void ScriptMain() {
             LogLine("a", "The game still hasn't loaded %s the mod needs, so nothing is added to the workshops.", g_partsMissing);
         }
     }
-    while (true) scriptWait(60000);
+    for (ULONGLONG time; time = GetTickCount64(), true;) scriptWait(WorldReady(time) && (ShowUpdate(time) || maze::ShowNote(g_module, time)) ? 0 : 100);
 }
 
 } // namespace
@@ -2203,7 +2261,7 @@ void ScriptMain() {
 extern "C" __declspec(dllexport) void ViceHookOnLoad() { FirstTry(); }
 
 // The add-ons ask about their own updates at the same place on the screen, and wait while this is on it.
-extern "C" __declspec(dllexport) int MazeSpeedworksUpdating() { return g_update != UPDATE_NONE ? 1 : 0; }
+extern "C" __declspec(dllexport) int MazeSpeedworksUpdating() { return g_update != UPDATE_NONE || maze::Noting() ? 1 : 0; }
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID exiting) {
     if (reason == DLL_PROCESS_ATTACH) {

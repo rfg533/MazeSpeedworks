@@ -1,6 +1,19 @@
 MAZE SPEEDWORKS - CHANGES
 =========================
 
+1.4.1
+- Brakes, brake balance, handbrake, weight, tyre grip, steering,
+  gearing, launch control and grip balance now also work if you only
+  have VISE. Before, you could buy them there but the car didn't change.
+- Maze Speedworks, Maze Wheels and Maze Exhausts now run together with
+  VISE's own ViceHook. Before, only the first one worked.
+- Item names no longer stay blank with VISE: the mod adds the names file
+  by itself.
+- The updater also works when the mod is in the plugins folder.
+- After an update, the mod shows what's new once. Hold the button to
+  close it.
+- Parts, prices and settings are unchanged.
+
 1.4.0
 - Ready for Maze Exhausts, the new add-on with 22 new exhausts for the
   workshop.

@@ -6,7 +6,7 @@
 
 **Workshop tuning and armour for GTA VI**
 
-![Version](https://img.shields.io/badge/version-1.4.0-ff4fb4)
+![Version](https://img.shields.io/badge/version-1.4.1-ff4fb4)
 ![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
 ![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
 ![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
@@ -25,14 +25,17 @@ Build the car you want in the workshop you already use. Maze Speedworks adds **2
 ![Built to slide](images/7-built-to-slide.jpg)
 ![Everything you can fit](images/9-everything-you-can-fit.jpg)
 
-## 🆕 New in 1.4.0
+## 🆕 New in 1.4.1
 
-- Ready for Maze Exhausts, the new add-on with 22 new exhausts for the workshop.
-- The start banner has a new look. It shows the add-ons that are installed and working as "+ Engines", "+ Wheels" and "+ Exhausts".
-- Maze Exhausts is a separate, optional download. Maze Speedworks works without it as before.
+- Brakes, brake balance, handbrake, weight, tyre grip, steering, gearing, launch control and grip balance now also work if you only have VISE. Before, you could buy them there but the car didn't change.
+- Maze Speedworks, Maze Wheels and Maze Exhausts now run together with VISE's own ViceHook. Before, only the first one worked.
+- Item names no longer stay blank with VISE: the mod adds the names file by itself.
+- The updater also works when the mod is in the plugins folder.
+- After an update, the mod shows what's new once. Hold the button to close it.
 - Parts, prices and settings are unchanged.
 
-> From 1.3.5, the mod can update itself. From 1.3.4 or older, update by hand this one time. Close the game and replace MazeSpeedworks.asi and MazeSpeedworks.png in the folder that contains ViceHook.dll.
+> **Is the mod in your `plugins` folder?** Then 1.4.0 can't replace itself. Close the game and copy the new files by hand this one time.
+
 
 ## 💨 Add-on: Maze Exhausts
 
@@ -42,7 +45,7 @@ The free add-on [**Maze Exhausts**](https://github.com/rfg533/MazeExhausts) adds
 
 ## 🛞 Add-on: Maze Wheels
 
-The free add-on [**Maze Wheels**](https://github.com/rfg533/MazeWheels) adds 35 new rims to the workshop, from a plain steel wheel to a dragon. They are made from scratch, have their own page next to the rims of the game and take every wheel paint. It needs VISE.
+The free add-on [**Maze Wheels**](https://github.com/rfg533/MazeWheels) adds 43 new rims to the workshop, from a plain steel wheel to a dragon. They are made from scratch, have their own page next to the rims of the game and take every wheel paint. It needs VISE.
 
 📥 [**Download Maze Wheels**](https://github.com/rfg533/MazeWheels/releases/latest)
 
@@ -51,6 +54,13 @@ The free add-on [**Maze Wheels**](https://github.com/rfg533/MazeWheels) adds 35 
 An engine swap changes the performance and the sound. The free add-on [**Maze Engines**](https://github.com/rfg533/MazeEngines) also changes what you see under the bonnet: every one of the 23 engines gets its own 3D model, and its look follows the engine upgrade, from worn (Level 1) to race (Level 4). It needs Maze Speedworks and VISE.
 
 📥 [**Download Maze Engines**](https://github.com/rfg533/MazeEngines/releases/latest)
+
+## 🔧 New in 1.4.0
+
+- Ready for Maze Exhausts, the new add-on with 22 new exhausts for the workshop.
+- The start banner has a new look. It shows the add-ons that are installed and working as "+ Engines", "+ Wheels" and "+ Exhausts".
+- Maze Exhausts is a separate, optional download. Maze Speedworks works without it as before.
+- Parts, prices and settings are unchanged.
 
 ## 🔧 New in 1.3.9
 
@@ -194,16 +204,24 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 ## 📋 Requirements
 
 - 🎮 Game build **1.0.2.1**. On any other build the mod turns itself off.
-- 🪝 [**ViceHook**](https://github.com/0x000NULL/vicehook/releases) 0.31.0 or newer
-- 🔤 **VISE** 1.0.1, optional and only needed if the item names don't show
+- 🪝 [**ViceHook**](https://github.com/0x000NULL/vicehook/releases) 0.31.0 or newer, or only VISE, which has a ViceHook of its own
+- 🔤 **VISE**, optional if you have ViceHook
 
-Made with VODKA 0.9.2 and ViceHook 0.35.0. Other launchers and older ViceHook versions are untested, so reports are welcome.
+Tested with VODKA 0.9.2 and VISE 1.2.2, both with ViceHook 0.38.1 and with VISE alone. Other launchers are untested, so reports are welcome. With VISE alone, only the brakes, brake balance and handbrake were tested in the game so far.
 
 ## 🔧 Installation
 
-1. 💾 Back up your save and close the game.
-2. 📥 Download the ZIP from [Releases](../../releases/latest).
-3. 📂 Copy `MazeSpeedworks.asi` and `MazeSpeedworks.png` from the `mods` folder into the folder that contains `ViceHook.dll`. This is your launcher's mods folder, not the game folder.
+1. 📥 Close the game and download the ZIP from [Releases](../../releases/latest).
+2. 📂 Open the folder of your launcher, not the game folder. For VODKA it is `%LOCALAPPDATA%\VODKA`.
+3. 🔎 Look in its `mods` folder and copy the files:
+
+| Is `ViceHook.dll` there? | What to copy |
+|---|---|
+| **Yes** | Everything from the ZIP's `mods` folder into your `mods` folder |
+| **No, you only have VISE** | `MazeSpeedworks.asi` and `MazeSpeedworks.png` into `plugins`, which is next to `mods` |
+
+Use one of the two, never both.
+
 4. 🏁 Start the game, drive into a workshop and open the **Performance** tab. The new pages are in its menus.
 
 Names missing? Updating or removing the mod? See [INSTALL.txt](INSTALL.txt).

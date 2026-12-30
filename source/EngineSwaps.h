@@ -869,13 +869,13 @@ ShopPage* NewSwapPage(const ShopPage* engines) { return NewPage(engines, SWAP_PA
 ShopPage* NewDrivePage(const ShopPage* engines) { return NewPage(engines, DRIVE_PAGE, DRIVE_PAGE_TEXT, DRIVES_GROUP, DRIVE_SLOT, STOCK_DRIVE); }
 
 void SetNames() {
-    textLabelSet(SWAP_PAGE, "Engine Swap");
-    textLabelSet(SWAP_PAGE_TEXT, "Fit another car's engine, with its power, gears and sound. Upgrade it under Full Engine.");
-    for (int engine = 0; engine < ENGINE_COUNT; engine++) textLabelSet(NameLabel(engine), ENGINES[engine].title);
-    textLabelSet(DRIVE_PAGE, "Drive Type");
-    textLabelSet(DRIVE_PAGE_TEXT, "Choose which wheels get the power. Front, rear or all four.");
-    textLabelSet(STOCK_DRIVE, "Stock Drive Type");
-    for (int type = 0; type < DRIVE_TYPE_COUNT; type++) textLabelSet(DriveLabel(type), DRIVE_TYPES[type].title);
+    maze::SetName(SWAP_PAGE, "Engine Swap");
+    maze::SetName(SWAP_PAGE_TEXT, "Fit another car's engine, with its power, gears and sound. Upgrade it under Full Engine.");
+    for (int engine = 0; engine < ENGINE_COUNT; engine++) maze::SetName(NameLabel(engine), ENGINES[engine].title);
+    maze::SetName(DRIVE_PAGE, "Drive Type");
+    maze::SetName(DRIVE_PAGE_TEXT, "Choose which wheels get the power. Front, rear or all four.");
+    maze::SetName(STOCK_DRIVE, "Stock Drive Type");
+    for (int type = 0; type < DRIVE_TYPE_COUNT; type++) maze::SetName(DriveLabel(type), DRIVE_TYPES[type].title);
 }
 
 // Both mods would add the same parts. The ids are the same on purpose: a car keeps its engine whichever mod is there.

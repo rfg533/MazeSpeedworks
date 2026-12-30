@@ -19,6 +19,12 @@
 
 Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
+![One visit, whole new truck](images/2-one-visit.jpg)
+![Same car, your height](images/4-stock-slammed-lifted.jpg)
+![Engine swap](images/5-engine-swap.jpg)
+![Built to slide](images/7-built-to-slide.jpg)
+![Everything you can fit](images/9-everything-you-can-fit.jpg)
+
 ## 🆕 New in 1.4.0
 
 - Ready for Maze Exhausts, the new add-on with 22 new exhausts for the workshop.

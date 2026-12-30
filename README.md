@@ -17,6 +17,8 @@
 
 ---
 
+> **🌴 Easy install:** [Maze Center](https://github.com/rfg533/MazeCenter/releases/latest) installs and updates all Maze mods for you and picks the right folders.
+
 Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
 ![One visit, whole new truck](images/2-one-visit.jpg)

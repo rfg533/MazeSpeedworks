@@ -68,6 +68,12 @@ An engine swap changes the performance and the sound. The free add-on [**Maze En
 
 📥 [**Download Maze Engines**](https://github.com/rfg533/MazeEngines/releases/latest)
 
+## 📈 Goes well with: Maze Dyno
+
+The free phone app [**Maze Dyno**](https://github.com/rfg533/MazeDyno) measures power, torque, acceleration and braking, so you can see what your new parts do.
+
+📥 [**Download Maze Dyno**](https://github.com/rfg533/MazeDyno/releases/latest)
+
 ## 🔧 New in 1.4.0
 
 - Ready for Maze Exhausts, the new add-on with 22 new exhausts for the workshop.

@@ -22,10 +22,13 @@
 Build the car you want in the workshop you already use. Maze Speedworks adds **33 new pages** with **171 upgrades** to the **Performance** tab, sorted into eight menus. Set up the front and the rear on their own, in six languages. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
 ![One visit, whole new truck](images/2-one-visit.jpg)
+![Front and rear, set up separately](images/3-front-and-rear.jpg)
 ![Same car, your height](images/4-stock-slammed-lifted.jpg)
 ![Engine swap](images/5-engine-swap.jpg)
 ![Built to slide](images/7-built-to-slide.jpg)
 ![Everything you can fit](images/9-everything-you-can-fit.jpg)
+![Speaks your language](images/11-speaks-your-language.jpg)
+![Build it further with the add-ons](images/12-build-it-further.jpg)
 
 ## 🆕 New in 1.5.0
 

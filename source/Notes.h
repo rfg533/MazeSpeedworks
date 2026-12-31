@@ -53,7 +53,7 @@ inline bool GatherNews(Note& note) {
         const Board::Entry& entry = board->entries[i];
         if (!entry.ready) continue;
         ready++;
-        note.lines.push_back(std::string(entry.name) + ": " + entry.line);
+        note.lines.push_back(std::string(entry.name) + ": " + T(entry.line));
     }
     if (ready <= 1) note = {g_ownTitle, g_ownLines}; // the only one, so it has room for more
     return true;
@@ -98,11 +98,11 @@ inline bool ShowNote(HMODULE module, uint64_t time) {
     const float screen = NoteShape(), row = 0.031f, h = 0.062f + row * note.lines.size() + 0.042f, w = std::min(0.95f, 0.86f / screen), x = 0.5f - w / 2, y = 0.04f, pad = w * 0.03f;
     drawRect(x, y, w, h, 0x1A0638EB);
     drawRect(x, y, w, 0.004f, 0xFF4FB4FF);
-    NoteText(note.title.c_str(), 0.5f, y + 0.017f, 0.03f, w - pad * 2, 0xFFFFFFFF, 1, 2);
+    NoteText(T(note.title).c_str(), 0.5f, y + 0.017f, 0.03f, w - pad * 2, 0xFFFFFFFF, 1, 2);
     float at = y + 0.060f;
-    for (const std::string& line : note.lines) NoteText(line.c_str(), x + pad, at, 0.021f, w - pad * 2, 0xE9DDF7FF, 0, 0), at += row;
-    char keys[64];
-    sprintf_s(keys, "Hold:  Enter or %s = close", getPadKind() == VH_PAD_PLAYSTATION ? "X" : "A");
+    for (const std::string& line : note.lines) NoteText(T(line).c_str(), x + pad, at, 0.021f, w - pad * 2, 0xE9DDF7FF, 0, 0), at += row;
+    char keys[96];
+    snprintf(keys, sizeof(keys), T("Hold:  Enter or %s = close").c_str(), getPadKind() == VH_PAD_PLAYSTATION ? "X" : "A");
     NoteText(keys, 0.5f, at + 0.006f, 0.018f, w - pad * 2, 0x62FFF2FF, 1, 0);
     drawRect(x, y + h - 0.005f, w * (held > 0 ? held : 1 - (time - start) / (float)STAY), 0.005f, held > 0 ? 0x62FFF2FF : 0xFF4FB4FF);
     return true;

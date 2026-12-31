@@ -1,4 +1,4 @@
-MAZE SPEEDWORKS 1.4.1 - INSTALLATION
+MAZE SPEEDWORKS 1.5.0 - INSTALLATION
 ====================================
 By maze179
 
@@ -34,9 +34,8 @@ INSTALL
 4. Start the game and load your save. A banner at the top of the screen
    shows that the mod works.
 5. Drive a car into a workshop and open the Performance tab.
-   The new pages are in the Brakes, Suspension, Steering, Wheels & Tyres,
-   Drivetrain and Protection menus. Engine Swap, Engine Map, Weight
-   Reduction and Nitrous Tank are in the tab itself.
+   It has eight menus: Engine, Drivetrain, Brakes, Suspension, Wheels &
+   Tyres, Stance, Steering & Drift and Weight & Armour.
 
 Restart the game after installing. Reloading plugins while the game runs
 is not enough.

@@ -12,6 +12,8 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "main.h"
+#include "Lang.h"
 
 namespace maze {
 
@@ -282,13 +284,16 @@ end)
 
 inline std::vector<Name> g_names;
 inline int g_namesRefused = 0;
-inline void SetName(uint32_t label, const char* text) {
+inline void SetName(uint32_t label, const char* english) {
+    const std::string text = T(english);
     g_names.push_back({label, text});
-    if (!textLabelSet(label, text)) g_namesRefused++;
+    if (!textLabelSet(label, text.c_str())) g_namesRefused++;
 }
 // After the last SetName. VISE's own ViceHook takes names it then doesn't show, so there the script is always written.
 inline bool FinishNames(const char* mod) {
-    return (g_namesRefused || ViseHook((const void*)&textLabelSet)) && WriteNames(mod, g_names);
+    // The script that comes with a release is in English and would put its names over ours.
+    const bool there = Exists(ViseFolder() + L"scripts\\" + std::wstring(mod, mod + strlen(mod)) + L"_names.luau");
+    return (g_namesRefused || there || ViseHook((const void*)&textLabelSet)) && WriteNames(mod, g_names);
 }
 
 // ---- One copy of the mod ----

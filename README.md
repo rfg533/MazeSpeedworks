@@ -4,9 +4,9 @@
 
 # 🌴 Maze Speedworks 🏁
 
-**Workshop tuning and armour for GTA VI**
+**Ultimate Tuning System for GTA VI**
 
-![Version](https://img.shields.io/badge/version-1.4.1-ff4fb4)
+![Version](https://img.shields.io/badge/version-1.5.0-ff4fb4)
 ![Game build](https://img.shields.io/badge/game_build-1.0.2.1-12bdbb)
 ![ViceHook](https://img.shields.io/badge/ViceHook-0.31.0%2B-7c3a9c)
 ![Licence](https://img.shields.io/badge/licence-MIT-ffb84d)
@@ -19,7 +19,7 @@
 
 > **🌴 Easy install:** [Maze Center](https://github.com/rfg533/MazeCenter/releases/latest) installs and updates all Maze mods for you and picks the right folders.
 
-Build the car you want in the workshop you already use. Maze Speedworks adds **22 new pages** with **114 upgrades** to the **Performance** tab, sorted into menus. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
+Build the car you want in the workshop you already use. Maze Speedworks adds **33 new pages** with **171 upgrades** to the **Performance** tab, sorted into eight menus. Set up the front and the rear on their own, in six languages. The camera shows the part you're changing. Drive in, pay with in-game money and drive out with a different car. 🌅
 
 ![One visit, whole new truck](images/2-one-visit.jpg)
 ![Same car, your height](images/4-stock-slammed-lifted.jpg)
@@ -27,7 +27,18 @@ Build the car you want in the workshop you already use. Maze Speedworks adds **2
 ![Built to slide](images/7-built-to-slide.jpg)
 ![Everything you can fit](images/9-everything-you-can-fit.jpg)
 
-## 🆕 New in 1.4.1
+## 🆕 New in 1.5.0
+
+- Front and rear separately: ride height, camber, track width, wheel size and wheel width now also have their own pages for each end. That's 10 new pages with 54 new upgrades.
+- The mod speaks six languages: English, German, French, Spanish, Brazilian Portuguese and Polish. It follows the language of your game by itself. The translations are new, so tell me if something sounds wrong.
+- A new Performance menu: eight clear groups with the game's own parts sorted in.
+- A panel in the workshop explains what each part does, with the car's numbers before and after.
+- Drift Steering, under Steering & Drift: three stages with faster front wheels that keep more of their lock at speed. Thanks to phenom965be17-bit for the idea.
+- The camera looks at the part you're changing on the new pages too.
+- New settings in MazeSpeedworks.ini: Language, Panel and DriftSteering.
+- The parts you already have, their prices and your settings are unchanged.
+
+## 🔧 New in 1.4.1
 
 - Brakes, brake balance, handbrake, weight, tyre grip, steering, gearing, launch control and grip balance now also work if you only have VISE. Before, you could buy them there but the car didn't change.
 - Maze Speedworks, Maze Wheels and Maze Exhausts now run together with VISE's own ViceHook. Before, only the first one worked.
@@ -111,6 +122,24 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 
 ## ✨ What you can buy
 
+The game's own parts are in these menus too.
+
+### ⚡ Engine
+
+| Page | Options | What it does |
+|---|:---:|---|
+| **Engine Swap** | 23 | 23 engines from other cars, with their power, gears and sound. Upgrade it under Full Engine |
+| **Engine Map** | 3 | Three stages of extra engine power |
+| **Nitrous Tank** | 3 | 2, 3 or 4 times the nitrous. The car needs nitrous fitted |
+
+### ⚙️ Drivetrain
+
+| Page | Options | What it does |
+|---|:---:|---|
+| **Drive Type** | 4 | Front-wheel, rear-wheel, 4x4 or all-wheel drive. The car's own type isn't listed |
+| **Gearing** | 3 | 10% longer, or 10% or 20% shorter gears |
+| **Launch Control** | 3 | 25%, 50% or 75% less wheelspin when pulling away |
+
 ### 🛑 Brakes
 
 | Page | Options | What it does |
@@ -124,13 +153,9 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 | Page | Options | What it does |
 |---|:---:|---|
 | **Ride Height** | 10 | From 20 cm lower to 20 cm higher |
+| **Front Ride Height** | 7 | -12 cm to +12 cm, only the front |
+| **Rear Ride Height** | 7 | -12 cm to +12 cm, only the rear |
 | **Suspension Stiffness** | 3 | 15%, 30% or 50% stiffer |
-
-### 🎯 Steering
-
-| Page | Options | What it does |
-|---|:---:|---|
-| **Steering Lock** | 3 | +15%, +30% or +45% steering angle |
 
 ### 🛞 Wheels & Tyres
 
@@ -138,35 +163,39 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 |---|:---:|---|
 | **Tyre Grip** | 3 | Sport, semi-slick or race compound |
 | **Overall Wheel Size** | 7 | -5 cm to +15 cm |
+| **Front Wheel Size** | 5 | -5 cm to +10 cm |
+| **Rear Wheel Size** | 5 | -5 cm to +10 cm |
 | **Wheel Width** | 5 | -3 cm to +12 cm |
-| **Wheel Camber** | 7 | -18 to +12 |
-| **Track Width** | 6 | -2 cm to +10 cm |
+| **Front Wheel Width** | 5 | -3 cm to +12 cm |
+| **Rear Wheel Width** | 5 | -3 cm to +12 cm |
 
-### ⚙️ Drivetrain
+### 📐 Stance
 
 | Page | Options | What it does |
 |---|:---:|---|
-| **Drive Type** | 4 | Front-wheel, rear-wheel, 4x4 or all-wheel drive. The car's own type isn't listed |
-| **Gearing** | 3 | 10% longer, or 10% or 20% shorter gears |
-| **Launch Control** | 3 | 25%, 50% or 75% less wheelspin when pulling away |
+| **Wheel Camber** | 7 | -18 to +12 |
+| **Front Wheel Camber** | 5 | -12 to +6 |
+| **Rear Wheel Camber** | 5 | -12 to +6 |
+| **Track Width** | 6 | -2 cm to +10 cm |
+| **Front Track Width** | 5 | -2 cm to +8 cm |
+| **Rear Track Width** | 5 | -2 cm to +8 cm |
+
+### 🎯 Steering & Drift
+
+| Page | Options | What it does |
+|---|:---:|---|
+| **Steering Lock** | 3 | +15%, +30% or +45% steering angle |
+| **Drift Steering** | 3 | Faster front wheels that keep more lock at speed |
 | **Grip Balance** | 3 | 4% more grip at the front, or 3% or 6% more at the rear |
 
-### 🛡️ Protection
+### 🛡️ Weight & Armour
 
 | Page | Options | What it does |
 |---|:---:|---|
-| **Body Armour** | 4 | About 25% less damage at stage 1, at least 80% less at stage 4 |
-| **Bulletproof Tyres** | 1 | Bullets can't burst the tyres |
-| **Bulletproof Glass** | 1 | The game's own bulletproof windows |
-
-### ⚡ Directly in the Performance tab
-
-| Page | Options | What it does |
-|---|:---:|---|
-| **Engine Swap** | 23 | 23 engines from other cars, with their power, gears and sound. Upgrade it under Full Engine |
-| **Engine Map** | 3 | Three stages of extra engine power |
 | **Weight Reduction** | 5 | 5% to 25% less weight |
-| **Nitrous Tank** | 3 | 2, 3 or 4 times the nitrous. The car needs nitrous fitted |
+| **Body Armour** | 4 | About 25% less damage at stage 1, at least 80% less at stage 4 |
+| **Bulletproof Glass** | 1 | The game's own bulletproof windows |
+| **Bulletproof Tyres** | 1 | Bullets can't burst the tyres |
 
 <details>
 <summary><b>All 23 engines</b></summary>
@@ -209,7 +238,7 @@ Older changes are in [CHANGELOG.txt](CHANGELOG.txt).
 - 🪝 [**ViceHook**](https://github.com/0x000NULL/vicehook/releases) 0.31.0 or newer, or only VISE, which has a ViceHook of its own
 - 🔤 **VISE**, optional if you have ViceHook
 
-Tested with VODKA 0.9.2 and VISE 1.2.2, both with ViceHook 0.38.1 and with VISE alone. Other launchers are untested, so reports are welcome. With VISE alone, only the brakes, brake balance and handbrake were tested in the game so far.
+Tested with Vodka Continued 1.1.5 (Native), earlier versions also with VODKA 0.9.2. Playing on another launcher? Give it a try and tell me how it went!
 
 ## 🔧 Installation
 
@@ -252,6 +281,9 @@ The first start creates `MazeSpeedworks.ini` next to the mod:
 - `[Prices]`: your own prices in dollars
 - `[Notice]`: `ShowAtStart=0` hides the banner shown after loading
 - `[Updates]`: `CheckAtStart=0` turns off the check for new versions
+- `[Language]`: `Use=auto` follows the game. Or choose one: `en`, `de`, `fr`, `es`, `pt` or `pl`
+- `[Panel]`: `Show=0` hides the panel in the workshop
+- `[DriftSteering]`: how strong Drift Steering is, in percent
 
 Restart the game after a change.
 
@@ -264,7 +296,6 @@ Restart the game after a change.
 - The game keeps resetting tyre grip and the mod keeps setting it again, so the real gain from Tyre Grip can be smaller than the shop says.
 - Bulletproof windows still show bullet marks.
 - Don't use it together with another handling mod on the same car.
-- The game's own suspension and tyre upgrades are in the menu called Handling.
 - Single-player only.
 
 ## 🐞 Something doesn't work?
@@ -288,6 +319,7 @@ source\build.cmd C:\path\to\ViceHook\SDK
 - 👤 **maze179**: author
 - 🔩 **Tokochev23**: the engine swaps, the drive types and the way items and pages are added to the workshop come from [Engine n' Drivetrain Swaps](https://github.com/Tokochev23/engine-n-drivetrain-swaps) (MIT)
 - 🪝 **Ethan Aldrich**: [ViceHook](https://github.com/0x000NULL/vicehook) and its SDK (MIT)
+- 🎯 **phenom965be17-bit**: found the way to steer past the game's limit, used by Drift Steering
 - 🤖 The code and cover image were made with AI (Claude)
 
 Released under the [MIT licence](LICENSE.txt).

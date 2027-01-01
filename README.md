@@ -69,7 +69,7 @@ The free add-on [**Maze Wheels**](https://github.com/rfg533/MazeWheels) adds 43 
 
 An engine swap changes the performance and the sound. The free add-on [**Maze Engines**](https://github.com/rfg533/MazeEngines) also changes what you see under the bonnet: every one of the 23 engines gets its own 3D model, and its look follows the engine upgrade, from worn (Level 1) to race (Level 4). It needs Maze Speedworks and VISE.
 
-📥 [**Download Maze Engines**](https://github.com/rfg533/MazeEngines/releases/latest)
+📥 [**Download Maze Engines**](https://github.com/rfg533/MazeEngines/releases/latest) · 👀 [**See all 23 engines in 3D**](https://claude.ai/artifact/P8ukzr9EeZveQr6gEFse32)
 
 ## 📈 Goes well with: Maze Dyno
 

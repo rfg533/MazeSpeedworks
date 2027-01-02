@@ -12,10 +12,10 @@
 
 namespace maze {
 
-enum Language { ENGLISH, POLISH, GERMAN, FRENCH, SPANISH, PORTUGUESE, LANGUAGE_COUNT };
+enum Language { ENGLISH, POLISH, GERMAN, FRENCH, SPANISH, PORTUGUESE, VIETNAMESE, LANGUAGE_COUNT };
 struct Translation { const char* english; const char* text[LANGUAGE_COUNT - 1]; };
 #include "Texts.h"
-constexpr const char* LANGUAGE_CODES[LANGUAGE_COUNT] = {"en", "pl", "de", "fr", "es", "pt"};
+constexpr const char* LANGUAGE_CODES[LANGUAGE_COUNT] = {"en", "pl", "de", "fr", "es", "pt", "vi"};
 inline int g_language = ENGLISH;
 #ifdef MAZE_MISSING
 inline std::set<std::string> g_missing; // only in the tests
@@ -80,6 +80,7 @@ inline int GuessLanguage(const std::vector<uint32_t>& labels, std::string* why =
         {FRENCH, "fr", {"ê", "è", "œ", " les ", " des ", " du ", " et ", " votre ", " d'", " l'"}},
         {SPANISH, "es", {"ñ", "¿", "¡", "ción", " el ", " los ", " las ", " del ", " y "}},
         {PORTUGUESE, "pt", {"ã", "õ", "ção", " do ", " dos ", " da ", " das ", " em ", " os "}},
+        {VIETNAMESE, "vi", {"đ", "ư", "ơ", "ạ", "ả", "ấ", "ầ", "ế", "ề", "ệ", "ị", "ọ", "ố", "ồ", "ộ", "ớ", "ờ", "ứ", "ừ", "ự"}},
         {ENGLISH, "it", {" di ", " il ", " della ", " gli ", "zione", " è ", " le ", " da "}},
     };
     int best = 0, language = ENGLISH;

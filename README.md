@@ -33,7 +33,7 @@ Build the car you want in the workshop you already use. Maze Speedworks adds **3
 ## 🆕 New in 1.5.0
 
 - Front and rear separately: ride height, camber, track width, wheel size and wheel width now also have their own pages for each end. That's 10 new pages with 54 new upgrades.
-- The mod speaks six languages: English, German, French, Spanish, Brazilian Portuguese and Polish. It follows the language of your game by itself. The translations are new, so tell me if something sounds wrong.
+- The mod speaks seven languages: English, German, French, Spanish, Brazilian Portuguese, Polish and Vietnamese. It follows the language of your game by itself. The game has no Vietnamese of its own, so that one is for games with a Vietnamese translation installed. The translations are new, so tell me if something sounds wrong.
 - A new Performance menu: eight clear groups with the game's own parts sorted in.
 - A panel in the workshop explains what each part does, with the car's numbers before and after.
 - Drift Steering, under Steering & Drift: three stages with faster front wheels that keep more of their lock at speed. Thanks to phenom965be17-bit for the idea.
